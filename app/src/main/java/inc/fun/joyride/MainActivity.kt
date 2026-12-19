@@ -593,60 +593,162 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handlePersianCommand(text: String) {
-        val t = text.trim().lowercase()
-        // Music search command.
-        if (t.contains("آهنگ") || t.contains("موزیک") || t.contains("موسیقی")) {
-            val q = t
-                .replace("آهنگ", "")
-                .replace("موزیک", "")
-                .replace("موسیقی", "")
-                .replace("جستجو", "")
-                .replace("پیدا کن", "")
-                .replace("برو", "")
-                .trim()
-            performMusicSearch(if (q.isNotEmpty()) q else "آهنگ جدید")
+        val normalized = normalizePersian(text)
+
+        // 1. Check for ambiguous / question-like input first.
+        if (isQuestionOrAmbiguous(normalized)) {
+            resultLabel.text = "متوجه نشدم دقیقاً چه کار می‌خواهید انجام دهید. لطفاً بگویید:\n«صدا را زیاد کن»، «صدا را خاموش کن»، «تایپ در مسنجر»، یا «تنظیمات را باز کن»."
             return
         }
-        // Generic web search command.
-        if (t.contains("جستجو") || t.contains("serach") || t.contains("search")) {
-            val q = t
-                .replace("جستجو", "")
-                .replace("serach", "")
-                .replace("search", "")
-                .replace("پیدا کن", "")
-                .trim()
-            performSearch(if (q.isNotEmpty()) q else t)
-            return
+
+        // 2. Detect intent and target.
+        val intent = classifyIntent(normalized)
+
+        when (intent) {
+            IntentType.MUSIC_SEARCH -> {
+                val q = stripMusicKeywords(normalized)
+                performMusicSearch(if (q.isNotEmpty()) q else "آهنگ جدید")
+            }
+            IntentType.WEB_SEARCH -> {
+                val q = stripSearchKeywords(normalized)
+                performSearch(if (q.isNotEmpty()) q else normalized)
+            }
+            IntentType.OPEN_APP_OR_SETTINGS -> {
+                val target = stripOpenKeywords(normalized)
+                openAppOrSettings(target)
+            }
+            IntentType.MESSENGER_TYPING -> {
+                messengerPanelVisible = true
+                messengerInput.visibility = View.VISIBLE
+                messengerSendButton.visibility = View.VISIBLE
+                resultLabel.text = getString(R.string.messenger_opening)
+            }
+            IntentType.VOLUME_UP -> increaseVolume()
+            IntentType.VOLUME_DOWN -> decreaseVolume()
+            IntentType.VOLUME_MUTE -> muteVolume()
+            IntentType.UNKNOWN -> {
+                // Fallback: treat as a web search.
+                performSearch(normalized)
+            }
         }
-        // Open a local app or settings by name.
-        if (t.contains("باز کن")) {
-            val target = t.replace("باز کن", "").trim()
-            openAppOrSettings(target)
-            return
+    }
+
+    // ---------- Persian intent classification ----------
+
+    private enum class IntentType {
+        MUSIC_SEARCH,
+        WEB_SEARCH,
+        OPEN_APP_OR_SETTINGS,
+        MESSENGER_TYPING,
+        VOLUME_UP,
+        VOLUME_DOWN,
+        VOLUME_MUTE,
+        UNKNOWN
+    }
+
+    private fun normalizePersian(text: String): String {
+        return text
+            .trim()
+            .lowercase()
+            .replace("ـ", "")               // Remove tatweel/kashida
+            .replace("ي", "ی")              // Arabic ye to Persian ye
+            .replace("ك", "ک")              // Arabic kaf to Persian kaf
+            .replace(" ", " ")              // Collapse multiple spaces handled below
+            .replace(Regex("\\s+"), " ")
+    }
+
+    private fun isQuestionOrAmbiguous(text: String): Boolean {
+        // Question markers.
+        val questionWords = listOf("آیا", "چرا", "چگونه", "چگونه", "چیز", "کدام", "کجا", "کی", "چه", "چطوری", "چگونه می‌توانم", "چطور")
+        val questionMarks = listOf("؟", "?", "چطور می‌توانم", "چطوری می‌توانم")
+
+        if (questionWords.any { text.contains(it) }) return true
+        if (questionMarks.any { text.contains(it) }) return true
+
+        // Too short or too vague to act on safely.
+        if (text.length < 3) return true
+
+        // Ambiguous: contains both contradictory actions without clear target.
+        val hasUp = text.contains("زیاد") || text.contains("بالا")
+        val hasDown = text.contains("کم") || text.contains("پایین")
+        if (hasUp && hasDown) return true
+
+        return false
+    }
+
+    private fun classifyIntent(text: String): IntentType {
+        // Volume control.
+        if (text.contains("صدا را زیاد کن") || text.contains("صدا زیاد کن") ||
+            text.contains("صدا را بالا کن") || text.contains("بالا کن صدای") ||
+            text.contains("بلندتر کن صدای") || text.contains("بلندتر صدای")) {
+            return IntentType.VOLUME_UP
         }
-        // Messenger typing panel.
-        if (t.contains("تایپ در مسنجر") || t.contains("مسنجر")) {
-            messengerPanelVisible = true
-            messengerInput.visibility = View.VISIBLE
-            messengerSendButton.visibility = View.VISIBLE
-            resultLabel.text = getString(R.string.messenger_opening)
-            return
+        if (text.contains("صدا را کم کن") || text.contains("صدا کم کن") ||
+            text.contains("صدا را پایین کن") || text.contains("پایین کن صدای") ||
+            text.contains("کمتر کن صدای") || text.contains("کمتر صدای")) {
+            return IntentType.VOLUME_DOWN
         }
-        // Volume control commands.
-        if (t.contains("صدا را زیاد کن") || t.contains("صدا زیاد کن") || t.contains("صدا را بالا کن") || t.contains("بالا کن صدای")) {
-            increaseVolume()
-            return
+        if (text.contains("بی صدا کن") || text.contains("صدا را خاموش") ||
+            text.contains("صورت صدا") || text.contains("صوت خاموش") ||
+            text.contains("موت کن صدای") || text.contains("خاموش کن صدای")) {
+            return IntentType.VOLUME_MUTE
         }
-        if (t.contains("صدا را کم کن") || t.contains("صدا کم کن") || t.contains("صدا را پایین کن") || t.contains("پایین کن صدای")) {
-            decreaseVolume()
-            return
+
+        // Music search.
+        if (text.contains("آهنگ") || text.contains("موزیک") || text.contains("موسیقی")) {
+            return IntentType.MUSIC_SEARCH
         }
-        if (t.contains("بی صدا کن") || t.contains("صدا را خاموش") || t.contains("صورت صدا") || t.contains("صوت خاموش")) {
-            muteVolume()
-            return
+
+        // Messenger typing.
+        if (text.contains("تایپ در مسنجر") || text.contains("مسنجر")) {
+            return IntentType.MESSENGER_TYPING
         }
-        // Fallback: treat as a web search.
-        performSearch(t)
+
+        // Open app / settings.
+        if (text.contains("باز کن") || text.contains("بازش کن") || text.contains("شروع کن") || text.contains("اجرا کن")) {
+            return IntentType.OPEN_APP_OR_SETTINGS
+        }
+
+        // Generic web search keywords.
+        if (text.contains("جستجو") || text.contains("serach") || text.contains("search") ||
+            text.contains("پیدا کن") || text.contains("پیدا کردن") || text.contains("جستو جو")) {
+            return IntentType.WEB_SEARCH
+        }
+
+        return IntentType.UNKNOWN
+    }
+
+    private fun stripMusicKeywords(text: String): String {
+        return text
+            .replace("آهنگ", "")
+            .replace("موزیک", "")
+            .replace("موسیقی", "")
+            .replace("جستجو", "")
+            .replace("پیدا کن", "")
+            .replace("برو", "")
+            .replace("serach", "")
+            .replace("search", "")
+            .trim()
+    }
+
+    private fun stripSearchKeywords(text: String): String {
+        return text
+            .replace("جستجو", "")
+            .replace("serach", "")
+            .replace("search", "")
+            .replace("پیدا کن", "")
+            .replace("پیدا کردن", "")
+            .replace("برو", "")
+            .trim()
+    }
+
+    private fun stripOpenKeywords(text: String): String {
+        return text
+            .replace("باز کن", "")
+            .replace("بازش کن", "")
+            .replace("شروع کن", "")
+            .replace("اجرا کن", "")
+            .trim()
     }
 
     private fun openAppOrSettings(name: String) {
