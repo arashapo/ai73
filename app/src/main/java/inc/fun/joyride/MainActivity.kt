@@ -1,554 +1,708 @@
-package inc.`fun`.joyride
+package inc.fun.joyride
 
 import android.Manifest
-import android.animation.ValueAnimator
-import android.app.AlertDialog
-import android.app.StatusBarManager
-import android.content.*
-import android.content.pm.ApplicationInfo
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.graphics.Color
-import android.graphics.drawable.Icon
-import android.media.projection.MediaProjectionConfig
-import android.media.projection.MediaProjectionManager
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
-import android.provider.Settings
-import android.view.*
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.animation.DecelerateInterpolator
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.*
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
-import androidx.browser.auth.AuthTabIntent
-import androidx.browser.customtabs.CustomTabsClient
-import inc.`fun`.joyride.art.*
-import inc.`fun`.joyride.skydive.SkydiveForeground
-import inc.`fun`.joyride.skydive.SkydiveWindows
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import java.net.UnknownHostException
+import androidx.activity.viewModels
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.regex.Pattern
 
 class MainActivity : ComponentActivity() {
-    // Only the state-checked loopback request can authenticate the user.
-    private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
-        if (result.resultCode == AuthTabIntent.RESULT_CANCELED) cancelCallback?.invoke()
-    }
-    private enum class Page { WELCOME, SIGN_IN, ACCESS, HOME }
-    private val login by lazy { ChatLogin(applicationContext) }
-    private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
-    private val live get() = SkydiveForeground.active != null
-    private val connected get() = SkydiveWindows.instance != null
-    private val controls by lazy { ComponentName(this, SkydiveWindows::class.java) }
-    private val accessGuide = AccessGuide.current()
-    // A service can still be enabled while Android is rebinding it after an update.
-    private val controlsEnabled get() = connected || isServiceEnabled(contentResolver, controls)
-    private val controlsWait = ControlsWait()
-    private val main = Handler(Looper.getMainLooper())
-    private val reconnectTimeout = Runnable { refresh() }
-    private val back = OnBackInvokedCallback { goBack() }
-    private lateinit var container: ScrollView
-    private lateinit var pages: FrameLayout
-    private val current get() = pages.getChildAt(pages.childCount - 1)
-    private lateinit var page: Page
-    private var unwrapped = false
-    private var awaitingLogin = false
-    private enum class AccessStep { INTRO, GUIDE, RETRY }
-    private var accessStep = AccessStep.INTRO
-    private var accessDenied = false
-    private var widgetStart = false
-    private var offerWidget = false
-    private var pendingStart = false
-    private var popup: PopupMenu? = null
-    private var dialog: AlertDialog? = null
 
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
-        container = ScrollView(this).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-            setOnApplyWindowInsetsListener { v, insets ->
-                val safe = insets.getInsets(WindowInsets.Type.systemBars() or
-                    WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                val pad = ((windowManager.currentWindowMetrics.bounds.width() - safe.left - safe.right - dp(520)) / 2).coerceAtLeast(0)
-                v.setPadding(safe.left + pad, safe.top, safe.right + pad, safe.bottom)
-                insets
+    private lateinit var root: FrameLayout
+    private lateinit var searchInput: EditText
+    private lateinit var searchButton: Button
+    private lateinit var musicButton: Button
+    private lateinit var voiceButton: Button
+    private lateinit var resultLabel: TextView
+    private lateinit var webView: WebView
+    private lateinit var resultsContainer: LinearLayout
+    private lateinit var loadingText: TextView
+    private lateinit var cursorView: View
+
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isListening = false
+    private var cursorSize = 0
+
+    // Messenger typing panel
+    private lateinit var messengerInput: EditText
+    private lateinit var messengerSendButton: Button
+    private var messengerPanelVisible = false
+
+    // Samsung Galaxy A73 model check.
+    private val isSupportedDevice: Boolean
+        get() {
+            val model = Build.MODEL
+            return model.contains("A73", ignoreCase = true) ||
+                   model.contains("SM-A73", ignoreCase = true)
+        }
+
+    private val viewModel: SearchViewModel by viewModels {
+        SearchViewModelFactory()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // Reject unsupported devices (only Samsung A73 family).
+        if (!isSupportedDevice) {
+            setContentView(TextView(this).apply {
+                text = getString(R.string.device_not_supported)
+                gravity = Gravity.CENTER
+                textSize = 18f
+                setPadding(32, 32, 32, 32)
+            })
+            return
+        }
+
+        cursorSize = dp(28)
+
+        root = FrameLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            padding = dp(16)
+        }
+
+        val appTitle = TextView(this).apply {
+            text = getString(R.string.app_name)
+            textSize = 24f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(24))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        searchInput = EditText(this).apply {
+            hint = getString(R.string.search_hint)
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            maxLines = 1
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    performSearch(searchInput.text.toString())
+                    true
+                } else false
+            }
+            layoutParams = ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            (layoutParams as ViewGroup.MarginLayoutParams).topMargin = dp(4)
+        }
+
+        val buttonRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            weightSum = 3f
+            (layoutParams as ViewGroup.MarginLayoutParams).topMargin = dp(8)
+        }
+
+        searchButton = Button(this).apply {
+            text = getString(R.string.search_button)
+            textSize = 16f
+            layoutParams = ViewGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            setOnClickListener { performSearch(searchInput.text.toString()) }
+        }
+
+        musicButton = Button(this).apply {
+            text = getString(R.string.music_button)
+            textSize = 16f
+            layoutParams = ViewGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            setOnClickListener {
+                val q = if (searchInput.text.isNotEmpty()) searchInput.text.toString()
+                else "آهنگ جدید"
+                performMusicSearch(q)
             }
         }
-        pages = FrameLayout(this)
-        container.addView(pages, MATCH_PARENT, MATCH_PARENT)
-        setContentView(container)
-        unwrapped = state?.getBoolean("unwrapped") == true
-        awaitingLogin = state?.getBoolean("awaitingLogin") ?: signing
-        accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO
-        pendingStart = state?.getBoolean("pendingStart") == true
-        controlsWait.deadline = state?.getLong("controlsDeadline") ?: 0L
-        accessDenied = state?.getBoolean("accessDenied") == true
-        widgetStart = state?.getBoolean("widgetStart") ?: isWidgetStart(intent)
-        val saved = state?.getString("page")?.let(Page::valueOf)
-        show(when {
-            live -> Page.HOME
-            saved != null -> saved
-            !setup.getBoolean("welcomed", false) -> Page.WELCOME
-            !login.signedIn -> Page.SIGN_IN
-            !setup.getBoolean("finished", false) -> Page.ACCESS
-            else -> Page.HOME
-        })
-    }
 
-    override fun onSaveInstanceState(out: Bundle) {
-        super.onSaveInstanceState(out)
-        out.putString("page", page.name)
-        out.putBoolean("unwrapped", (current as? WelcomeView)?.unwrapped ?: unwrapped)
-        out.putBoolean("awaitingLogin", awaitingLogin)
-        out.putString("accessStep", accessStep.name)
-        out.putBoolean("accessDenied", accessDenied)
-        out.putBoolean("widgetStart", widgetStart)
-        out.putBoolean("pendingStart", pendingStart)
-        out.putLong("controlsDeadline", controlsWait.deadline)
-    }
-
-    private fun show(next: Page, rebuild: Boolean = false) {
-        if (::page.isInitialized && page == next && !rebuild) return
-        offerWidget = false
-        page = next
-        val intro = (current as? WelcomeView)?.takeIf {
-            next == Page.SIGN_IN && it.width > 0 && ValueAnimator.areAnimatorsEnabled()
+        voiceButton = Button(this).apply {
+            text = getString(R.string.voice_button)
+            textSize = 16f
+            layoutParams = ViewGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            setOnClickListener { toggleVoiceInput() }
         }
-        if (intro == null) pages.removeAllViews()
-        val screen = when (next) {
-            Page.WELCOME -> WelcomeView(this, unwrapped) {
-                unwrapped = true
-                setup.edit().putBoolean("welcomed", true).apply()
-                show(Page.SIGN_IN)
+
+        buttonRow.addView(searchButton)
+        buttonRow.addView(musicButton)
+        buttonRow.addView(voiceButton)
+
+        resultLabel = TextView(this).apply {
+            text = getString(R.string.results_label)
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(8))
+            gravity = Gravity.START
+            layoutParams = ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            (layoutParams as ViewGroup.MarginLayoutParams).topMargin = dp(16)
+        }
+
+        loadingText = TextView(this).apply {
+            text = getString(R.string.searching)
+            visibility = View.GONE
+            gravity = Gravity.CENTER
+            textSize = 16f
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        resultsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
+            webViewClient = JoyWebViewClient()
+            visibility = View.GONE
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setOnTouchListener { _, event ->
+                moveCursor(event.rawX, event.rawY)
+                false // let the touch pass through to the web page
             }
-            Page.SIGN_IN -> SetupView(this, false, ::goBack, ::signIn) {}
-            Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip)
-            Page.HOME -> HomeView(this, {
-                if (live) SkydiveForeground.active?.end() else startVoice()
-            }, ::options) { browse(Uri.parse("https://discord.gg/qYBbGmwBhr")) }
         }
-        pages.addView(screen, MATCH_PARENT, MATCH_PARENT)
-        if (intro != null) {
-            // Cover the greeting in place. Joy stays at his final pose until the new page passes.
-            intro.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            screen.setBackgroundColor(Color.BLACK)
-            screen.translationX = intro.width.toFloat()
-            screen.animate().translationX(0f).setDuration(300).setInterpolator(DecelerateInterpolator())
-                .withEndAction { pages.removeView(intro) }.start()
-        }
-        container.scrollTo(0, 0)
-        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
-        if (next == Page.SIGN_IN || next == Page.ACCESS)
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
-        refresh()
-    }
 
-    private fun goBack() {
-        when (page) {
-            Page.SIGN_IN -> { unwrapped = true; show(Page.WELCOME) }
-            Page.ACCESS -> {
-                if (accessStep != AccessStep.INTRO && controlsEnabled) return finishSetup()
-                when (accessStep) {
-                    AccessStep.RETRY -> showAccessGuide()
-                    AccessStep.GUIDE -> {
-                        accessStep = AccessStep.INTRO
-                        show(Page.ACCESS, rebuild = true)
-                    }
-                    AccessStep.INTRO -> if (pendingStart) skip() else show(Page.SIGN_IN)
+        // In-app floating mouse cursor for the internal WebView browser.
+        cursorView = View(this).apply {
+            background = GradientDrawable().apply {
+                setShape(GradientDrawable.OVAL)
+                setColor(Color.argb(210, 66, 133, 244))
+            }
+            layoutParams = ViewGroup.LayoutParams(cursorSize, cursorSize)
+            visibility = View.GONE
+        }
+
+        root.addView(appTitle)
+        root.addView(searchInput)
+        root.addView(buttonRow)
+        root.addView(resultLabel)
+        root.addView(loadingText)
+        root.addView(resultsContainer)
+        root.addView(webView)
+        root.addView(cursorView)
+
+        // Messenger typing panel (hidden by default).
+        messengerInput = EditText(this).apply {
+            hint = getString(R.string.messenger_hint)
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            maxLines = 3
+            visibility = View.GONE
+        }
+
+        messengerSendButton = Button(this).apply {
+            text = getString(R.string.messenger_send)
+            textSize = 16f
+            layoutParams = ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            visibility = View.GONE
+            setOnClickListener {
+                val text = messengerInput.text.toString().trim()
+                if (text.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "لطفاً متنی وارد کنید.", Toast.LENGTH_SHORT).show()
+                } else {
+                    openMessengerWithText(text)
                 }
             }
-            else -> Unit
+        }
+
+        root.addView(messengerInput)
+        root.addView(messengerSendButton)
+
+        setContentView(root)
+
+        // Request microphone permission if needed.
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                1001
+            )
         }
     }
 
-    private fun refresh() {
-        if (page == Page.HOME && denialPending && !live) {
-            denialPending = false
-            accessDenied = true
-            widgetStart = false
-            pendingStart = false
-            controlsWait.deadline = 0L
-            awaitingLogin = false
-            signInError = null
-            offerWidget = false
+    private fun moveCursor(rawX: Float, rawY: Float) {
+        // Convert raw screen coordinates to coordinates inside root.
+        val location = IntArray(2)
+        root.getLocationOnScreen(location)
+        val cx = rawX - location[0] - cursorSize / 2f
+        val cy = rawY - location[1] - cursorSize / 2f
+        cursorView.x = cx.coerceIn(0f, (root.width - cursorSize).coerceAtLeast(0).toFloat())
+        cursorView.y = cy.coerceIn(0f, (root.height - cursorSize).coerceAtLeast(0).toFloat())
+        if (cursorView.visibility != View.VISIBLE) {
+            cursorView.visibility = View.VISIBLE
         }
-        if (page == Page.SIGN_IN && awaitingLogin && login.signedIn) {
-            awaitingLogin = false
-            return show(Page.ACCESS)
+    }
+
+    private fun performSearch(query: String) {
+        if (query.isBlank()) {
+            Toast.makeText(this, "لطفاً عبارت جستجو را وارد کنید.", Toast.LENGTH_SHORT).show()
+            return
         }
-        if ((page == Page.ACCESS || page == Page.HOME) && !login.signedIn && !live) {
-            pendingStart = false
-            controlsWait.deadline = 0L
-            return show(Page.SIGN_IN)
-        }
-        if (page == Page.ACCESS && (accessStep != AccessStep.INTRO || pendingStart) && controlsEnabled) return finishSetup()
-        when (val view = current) {
-            is SetupView -> if (page == Page.SIGN_IN) {
-                val title = "I'm powered by ChatGPT"
-                if (finishingLogin) view.show(title, getString(R.string.sharing_notice), "Finishing sign-in…", busy = true)
-                else if (signing) view.show(title, "Finish sign-in in your browser, then return here.",
-                    if (browserUrl == null) "Opening sign-in…" else "Continue sign-in", busy = browserUrl == null)
-                else view.show(title,
-                    signInError ?: getString(R.string.sharing_notice),
-                    if (login.signedIn) "Continue" else "Sign in with ChatGPT")
-            } else {
-                val title = "I can use any app you ask me to"
-                val controls = getString(R.string.controls_name)
-                if (controlsEnabled) view.show(title, "You can turn off $controls in Accessibility at any time.", "Continue")
-                else if (accessStep != AccessStep.INTRO)
-                    view.showAccessHelp(accessStep == AccessStep.RETRY, ::openAppInfo, ::showAccessGuide, accessGuide)
-                else view.show(title, getString(R.string.enable_controls, controls),
-                    "Enable app access", canSkip = true)
-            }
-            is HomeView -> {
-                if ((accessDenied || awaitingLogin) && !live) {
-                    if (signing || (accessDenied && (!awaitingLogin || signInError != null))) {
-                        return view.showAccount(signing, finishingLogin, browserUrl != null, signInError, ::signIn)
-                    }
-                    message = signInError.orEmpty()
-                    awaitingLogin = false
-                    accessDenied = false
+        showLoading(true)
+        resultsContainer.removeAllViews()
+        webView.visibility = View.GONE
+        resultLabel.visibility = View.VISIBLE
+
+        CoroutineScope(Dispatchers.IO + Job()).launch {
+            try {
+                val results = withContext(Dispatchers.Default) {
+                    // Lightweight search via DuckDuckGo HTML (no API key).
+                    val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.toString())
+                    val url = "https://duckduckgo.com/html/?q=$encoded"
+                    fetchSearchResults(url, query)
                 }
-                if (controlsWait.deadline != 0L && visible.value === this) {
-                    main.removeCallbacks(reconnectTimeout)
-                    when (controlsWait.advance(SystemClock.uptimeMillis(), connected, controlsEnabled)) {
-                        ControlsWait.Result.ENABLE -> return show(Page.ACCESS)
-                        ControlsWait.Result.WAIT -> main.postAtTime(reconnectTimeout, controlsWait.deadline)
-                        ControlsWait.Result.READY -> requestVoicePermissions()
-                        ControlsWait.Result.TIMEOUT -> {
-                            pendingStart = false
-                            message = getString(R.string.controls_timeout)
+                withContext(Dispatchers.Main) {
+                    showLoading(false)
+                    if (results.isEmpty()) {
+                        resultLabel.text = getString(R.string.no_results)
+                    } else {
+                        resultLabel.text = "${getString(R.string.results_label)} (${results.size})"
+                        for (item in results) {
+                            resultsContainer.addView(createResultItem(item))
                         }
-                        ControlsWait.Result.IDLE -> Unit
                     }
                 }
-                if (!widgetStart && !live && !pendingStart && message.isEmpty() && visible.value === this) {
-                    offerWidget = offerWidget || StartWidget.takeOffer(this, setup)
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    showLoading(false)
+                    resultLabel.text = "خطا در جستجو: ${e.message}"
                 }
-                val status = if (controlsWait.deadline != 0L) getString(R.string.controls_wait) else message
-                view.show(live, pendingStart, status, if (offerWidget) ::addWidget else null)
             }
         }
     }
 
-    private fun browse(uri: Uri) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, uri))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "A web browser is required.", Toast.LENGTH_LONG).show()
-        }
-    }
+    private fun performMusicSearch(query: String) {
+        val musicQuery = "$query دانلود آهنگ"
+        showLoading(true)
+        resultsContainer.removeAllViews()
+        webView.visibility = View.GONE
+        resultLabel.text = getString(R.string.searching_music)
 
-    private fun openSignIn(uri: Uri): Boolean {
-        val browser = CustomTabsClient.getPackageName(this, null)
-        if (browser != null && CustomTabsClient.isAuthTabSupported(this, browser)) {
-            val tab = AuthTabIntent.Builder().build()
-            tab.intent.setPackage(browser)
+        CoroutineScope(Dispatchers.IO + Job()).launch {
             try {
-                tab.launch(authTab, uri, ChatLogin.RETURN_SCHEME)
-                return true
-            } catch (_: ActivityNotFoundException) {
-                // The browser may have changed since the capability check.
-            }
-        }
-        startActivity(Intent(Intent.ACTION_VIEW, uri))
-        return false
-    }
-
-    private fun signIn() {
-        val switching = page == Page.HOME
-        if (!switching && login.signedIn) return show(Page.ACCESS)
-        awaitingLogin = true
-        if (signing) {
-            try {
-                browserUrl?.let { openSignIn(it) }
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, "A web browser is required.", Toast.LENGTH_LONG).show()
-            }
-            return
-        }
-        signing = true
-        signInError = null
-        refresh()
-        val auth = login
-        val app = applicationContext
-        val service = Intent(app, SignInService::class.java)
-        fun finishCallback() {
-            if (cancelCallback == null) return
-            cancelCallback = null
-            browserUrl = null
-            app.stopService(service)
-        }
-        loginScope.launch {
-            val failure = runCatching {
-                auth.login(switching = switching, openBrowser = { uri, cancel ->
-                    withContext(Dispatchers.Main) {
-                        val activity = awaitActivity()
-                        activity.startForegroundService(service)
-                        cancelCallback = cancel
-                        browserUrl = uri
-                        activity.openSignIn(uri)
-                    }
-                }, awaitReturn = {
-                    withContext(Dispatchers.Main) {
-                        finishCallback()
-                        finishingLogin = true
-                        visible.value?.refresh()
-                        awaitActivity()
-                        Unit
-                    }
-                })
-            }.exceptionOrNull()
-            withContext(Dispatchers.Main) {
-                finishCallback()
-                signing = false
-                finishingLogin = false
-                signInError = when (failure) {
-                    null -> null
-                    is ActivityNotFoundException -> "A web browser is required."
-                    is ChatLogin.Denied -> "Sign-in didn’t complete. Try again."
-                    is UnknownHostException -> "Couldn’t reach OpenAI. Check your connection and try again."
-                    is TimeoutCancellationException, is java.net.SocketTimeoutException -> "Sign-in timed out. Try again."
-                    is ChatLogin.ExchangeFailed -> "OpenAI couldn’t complete sign-in (HTTP ${failure.status}). Try again."
-                    else -> "Sign-in didn’t finish. Check your browser and try again."
+                val results = withContext(Dispatchers.Default) {
+                    val encoded = URLEncoder.encode(musicQuery, StandardCharsets.UTF_8.toString())
+                    val url = "https://duckduckgo.com/html/?q=$encoded"
+                    fetchSearchResults(url, musicQuery)
                 }
-                if (failure != null) android.util.Log.w("Joyride", "Sign-in failed: " + failure.javaClass.simpleName)
-                visible.value?.refresh()
+                withContext(Dispatchers.Main) {
+                    showLoading(false)
+                    if (results.isEmpty()) {
+                        resultLabel.text = getString(R.string.no_results)
+                    } else {
+                        resultLabel.text = "نتایج آهنگ (${results.size})"
+                        for (item in results) {
+                            resultsContainer.addView(createResultItem(item))
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    showLoading(false)
+                    resultLabel.text = "خطا در جستجوی آهنگ: ${e.message}"
+                }
             }
         }
     }
 
-    private fun showAccessGuide() {
-        accessStep = AccessStep.GUIDE
-        refresh()
-    }
+    private fun fetchSearchResults(url: String, query: String): List<SearchResult> {
+        val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.setRequestProperty(
+            "User-Agent",
+            "Mozilla/5.0 (Linux; Android 13; SM-A736) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
+        )
+        connection.connectTimeout = 15000
+        connection.readTimeout = 15000
 
-    private fun openAppInfo() {
-        try {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-            accessStep = AccessStep.RETRY
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Touch and hold Joyride, then tap App info.", Toast.LENGTH_LONG).show()
+        val input = connection.inputStream
+        val buffer = java.io.BufferedReader(java.io.InputStreamReader(input, StandardCharsets.UTF_8))
+        val html = StringBuilder()
+        var line: String?
+        while (buffer.readLine().also { line = it } != null) {
+            html.append(line).append('\n')
         }
+        input.close()
+        connection.disconnect()
+
+        return parseResults(html.toString())
     }
 
-    private fun enableAccess() {
-        if (controlsEnabled) return finishSetup()
-        try {
-            // Stock Settings scrolls to and highlights this preference. Other Settings apps can ignore it.
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                .putExtra(":settings:fragment_args_key", controls.flattenToString()))
-            accessStep = AccessStep.GUIDE
-            val hint = if (accessGuide == AccessGuide.ANDROID) R.string.controls_hint else R.string.galaxy_hint
-            Toast.makeText(this, getString(hint, getString(R.string.controls_name)),
-                Toast.LENGTH_LONG).show()
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Open Accessibility in Android Settings.", Toast.LENGTH_LONG).show()
+    private fun parseResults(html: String): List<SearchResult> {
+        val results = mutableListOf<SearchResult>()
+        // Very lightweight regex-based parser for DuckDuckGo HTML result links.
+        val pattern = Pattern.compile(
+            "<a rel=\"nofollow\" class=\"result__a\" href=\"([^\"]+)\">(.*?)</a>",
+            Pattern.DOTALL
+        )
+        val matcher = pattern.matcher(html)
+        while (matcher.find() && results.size < 8) {
+            var rawHref = matcher.group(1)
+            var title = matcher.group(2).replace(Pattern.compile("<.*?>"), "").trim()
+            if (rawHref.startsWith("//")) rawHref = "https:$rawHref"
+            if (!rawHref.startsWith("http")) continue
+            if (title.isBlank()) title = rawHref
+            results.add(SearchResult(title, rawHref))
         }
+        return results
     }
 
-    private fun skip() {
-        pendingStart = false
-        finishSetup()
-    }
-
-    private fun finishSetup() {
-        accessStep = AccessStep.INTRO
-        setup.edit().putBoolean("finished", true).apply()
-        val resumeStart = pendingStart
-        pendingStart = false
-        show(Page.HOME)
-        if (resumeStart) startVoice()
-    }
-
-    private fun addWidget() {
-        offerWidget = false
-        refresh()
-        if (!StartWidget.requestPin(this, setup)) {
-            dialog = AlertDialog.Builder(this).setTitle(R.string.add_widget).setMessage(R.string.manual_widget)
-                .setPositiveButton(android.R.string.ok, null).show()
+    private fun createResultItem(item: SearchResult): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            padding = dp(8)
         }
-    }
 
-    private fun addTile() {
-        val manager = getSystemService(StatusBarManager::class.java)
-        if (manager == null) {
-            Toast.makeText(this, R.string.manual_tile, Toast.LENGTH_LONG).show()
-            return
+        val title = TextView(this).apply {
+            text = item.title
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, 0, 0, dp(4))
         }
-        manager.requestAddTileService(
-            ComponentName(this, StartTile::class.java),
-            getString(R.string.app_name),
-            Icon.createWithResource(this, R.drawable.notification_cursor),
-            mainExecutor
-        ) { result ->
-            when (result) {
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED,
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> Unit
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                    Toast.makeText(this, R.string.tile_already_added, Toast.LENGTH_SHORT).show()
-                else -> Toast.makeText(this, R.string.manual_tile, Toast.LENGTH_LONG).show()
+
+        val openButton = Button(this).apply {
+            text = getString(R.string.open_browser)
+            textSize = 14f
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setOnClickListener {
+                openUrl(item.url)
             }
         }
-    }
 
-    private fun options(anchor: View) {
-        if (live || pendingStart || signing || popup != null) return
-        val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
-        options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
-            addWidget()
-            true
-        }
-        options.menu.add(R.string.add_tile).setOnMenuItemClickListener {
-            addTile()
-            true
-        }
-        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-            options.menu.add(R.string.replay_setup).setOnMenuItemClickListener {
-                unwrapped = false
-                show(Page.WELCOME)
-                true
+        val copyButton = Button(this).apply {
+            text = getString(R.string.copy_link)
+            textSize = 14f
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setOnClickListener {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.primaryClip = android.content.ClipData.newPlainText("link", item.url)
+                Toast.makeText(this@MainActivity, "لینک کپی شد.", Toast.LENGTH_SHORT).show()
             }
         }
-        if (!accessDenied) options.menu.add(R.string.switch_account).setOnMenuItemClickListener {
-            signIn()
-            true
-        }
-        options.menu.add(R.string.sign_out).setOnMenuItemClickListener {
-            accessDenied = false
-            awaitingLogin = false
-            login.signOut()
-            setup.edit().remove("finished").apply()
-            message = ""
-            show(Page.SIGN_IN)
-            true
-        }
-        options.setOnDismissListener { popup = null }
-        popup = options
-        options.show()
+
+        row.addView(title)
+        row.addView(openButton)
+        row.addView(copyButton)
+        return row
     }
 
-    private fun startVoice() {
-        if (page != Page.HOME || accessDenied || signing || live || pendingStart) return
-        offerWidget = false
-        message = ""
-        if (!login.signedIn) return show(Page.SIGN_IN)
-        pendingStart = true
-        controlsWait.begin(SystemClock.uptimeMillis())
-        refresh()
+    private fun openUrl(url: String) {
+        // Open inside the app's own WebView (in-app browser with mouse cursor).
+        webView.visibility = View.VISIBLE
+        resultLabel.visibility = View.GONE
+        resultsContainer.visibility = View.GONE
+        cursorView.visibility = View.VISIBLE
+        webView.loadUrl(url)
     }
 
-    private fun requestVoicePermissions() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROPHONE)
-        else share()
+    private fun showLoading(show: Boolean) {
+        loadingText.visibility = if (show) View.VISIBLE else View.GONE
     }
 
-    private fun share() {
-        val manager = getSystemService(MediaProjectionManager::class.java)!!
-        val prompt = if (Build.VERSION.SDK_INT >= 34) {
-            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+    // ---------- Voice input & Persian command handling ----------
+
+    private fun toggleVoiceInput() {
+        if (isListening) {
+            stopListening()
         } else {
-            manager.createScreenCaptureIntent()
-        }
-        startActivityForResult(prompt, SCREEN)
-    }
-
-    override fun onRequestPermissionsResult(code: Int, names: Array<String>, grants: IntArray) {
-        super.onRequestPermissionsResult(code, names, grants)
-        if (code != MICROPHONE || !pendingStart) return
-        if (grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) share()
-        else {
-            pendingStart = false
-            message = "Allow microphone access to start a voice session."
-            refresh()
+            startListening()
         }
     }
 
-    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
-        super.onActivityResult(code, result, data)
-        if (code != SCREEN || !pendingStart) return
-        pendingStart = false
-        if (result == RESULT_OK && data != null && login.signedIn && !live) {
-            if (!connected) message = getString(R.string.controls_timeout)
-            else startForegroundService(Intent(this, SkydiveForeground::class.java)
-                .putExtra("projection", data).putExtra("task", ""))
+    private fun startListening() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                1001
+            )
+            return
         }
-        refresh()
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        val listener = object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {
+                isListening = true
+                voiceButton.text = getString(R.string.voice_listening)
+                runOnUiThread { resultLabel.text = getString(R.string.voice_listening) }
+            }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onError(error: Int) {
+                isListening = false
+                voiceButton.text = getString(R.string.voice_button)
+                runOnUiThread {
+                    resultLabel.text = getString(R.string.voice_not_understood)
+                    Toast.makeText(this@MainActivity, "خطای شنوایی: $error", Toast.LENGTH_SHORT).show()
+                }
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+                speechRecognizer = null
+            }
+            override fun onResults(results: Bundle?) {
+                isListening = false
+                voiceButton.text = getString(R.string.voice_button)
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                if (matches != null && matches.isNotEmpty()) {
+                    val spoken = matches[0]
+                    runOnUiThread {
+                        resultLabel.text = getString(R.string.voice_understood, spoken)
+                        searchInput.setText(spoken)
+                        handlePersianCommand(spoken)
+                    }
+                }
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+                speechRecognizer = null
+            }
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        }
+        speechRecognizer?.setRecognitionListener(listener)
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_listening))
+        }
+        speechRecognizer?.startListening(intent)
     }
 
-    // Only the private widget alias may request Start. Recents and ordinary launches just open the UI.
-    private fun isWidgetStart(source: Intent) = source.component?.className == "$packageName.WidgetStart" &&
-        source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        widgetStart = isWidgetStart(intent)
+    private fun stopListening() {
+        speechRecognizer?.stopListening()
+        speechRecognizer?.cancel()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        isListening = false
+        voiceButton.text = getString(R.string.voice_button)
     }
 
-    override fun onResume() {
-        super.onResume()
-        visible.value = this
-        refresh()
-        if (widgetStart) {
-            widgetStart = false
-            if (page == Page.HOME && !live && !pendingStart) {
-                dialog?.dismiss()
-                startVoice()
+    private fun handlePersianCommand(text: String) {
+        val t = text.trim().lowercase()
+        // Music search command.
+        if (t.contains("آهنگ") || t.contains("موزیک") || t.contains("موسیقی")) {
+            val q = t
+                .replace("آهنگ", "")
+                .replace("موزیک", "")
+                .replace("موسیقی", "")
+                .replace("جستجو", "")
+                .replace("پیدا کن", "")
+                .replace("برو", "")
+                .trim()
+            performMusicSearch(if (q.isNotEmpty()) q else "آهنگ جدید")
+            return
+        }
+        // Generic web search command.
+        if (t.contains("جستجو") || t.contains("serach") || t.contains("search")) {
+            val q = t
+                .replace("جستجو", "")
+                .replace("serach", "")
+                .replace("search", "")
+                .replace("پیدا کن", "")
+                .trim()
+            performSearch(if (q.isNotEmpty()) q else t)
+            return
+        }
+        // Open a local app or settings by name.
+        if (t.contains("باز کن")) {
+            val target = t.replace("باز کن", "").trim()
+            openAppOrSettings(target)
+            return
+        }
+        // Messenger typing panel.
+        if (t.contains("تایپ در مسنجر") || t.contains("مسنجر")) {
+            messengerPanelVisible = true
+            messengerInput.visibility = View.VISIBLE
+            messengerSendButton.visibility = View.VISIBLE
+            resultLabel.text = getString(R.string.messenger_opening)
+            return
+        }
+        // Fallback: treat as a web search.
+        performSearch(t)
+    }
+
+    private fun openAppOrSettings(name: String) {
+        val packageManager = packageManager
+        // Try to find an installed app matching the name.
+        val intent = Intent(Intent.ACTION_MAIN, null)
+        intent.addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(intent, 0)
+        val match = apps.firstOrNull {
+            it.activityInfo?.loadLabel(packageManager)?.toString()?.lowercase()?.contains(name) == true
+        }
+        if (match != null) {
+            val launch = packageManager.getLaunchIntentForPackage(match.activityInfo.packageName)
+            if (launch != null) startActivity(launch)
+            return
+        }
+        // Common settings targets.
+        when (name) {
+            "تنظیمات", "setting", "settings" -> startActivity(Intent(Settings.ACTION_SETTINGS))
+            "وايرلس", "wifi", "واي فاي" -> startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            "بلوتوت", "bluetooth" -> startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            "صوت", "volume" -> startActivity(Intent(Settings.ACTION_VOLUME_SETTINGS))
+            else -> {
+                // Fallback to web search.
+                performSearch(name)
             }
         }
     }
 
-    override fun onPause() {
-        main.removeCallbacks(reconnectTimeout)
-        popup?.dismiss()
-        offerWidget = false
-        visible.compareAndSet(this, null)
-        super.onPause()
+    // ---------- Messenger typing ----------
+    private fun openMessengerWithText(text: String) {
+        messengerPanelVisible = false
+        messengerInput.visibility = View.GONE
+        messengerSendButton.visibility = View.GONE
+
+        // Copy text to clipboard so the user can paste in Messenger.
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.primaryClip = android.content.ClipData.newPlainText("messenger_text", text)
+
+        // Try to open Facebook Messenger.
+        val packageManager = packageManager
+        val messengerPackages = listOf(
+            "com.facebook.orca",       // Messenger
+            "com.facebook.lite",       // Facebook Lite
+            "com.facebook.katana"      // Facebook app
+        )
+        var opened = false
+        for (pkg in messengerPackages) {
+            val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
+            if (launchIntent != null) {
+                startActivity(launchIntent)
+                opened = true
+                break
+            }
+        }
+
+        if (opened) {
+            Toast.makeText(this@MainActivity, getString(R.string.messenger_copied), Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this@MainActivity, getString(R.string.messenger_not_found), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1001 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            startListening()
+        }
     }
 
     override fun onDestroy() {
-        dialog?.dismiss()
         super.onDestroy()
+        stopListening()
     }
 
-    companion object {
-        internal fun isServiceEnabled(resolver: ContentResolver, service: ComponentName): Boolean {
-            val enabled = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            return enabled?.split(':')?.any { ComponentName.unflattenFromString(it) == service } == true
+    private fun dp(px: Int): Int = (resources.displayMetrics.density * px).roundToInt()
+
+    // ---------- Inner classes ----------
+
+    private inner class JoyWebViewClient : android.webkit.WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+            val url = request?.url?.toString() ?: ""
+            openUrl(url)
+            return true
         }
+    }
 
-        private const val MICROPHONE = 1
-        private const val SCREEN = 2
-        private val visible = MutableStateFlow<MainActivity?>(null)
-        private val loginScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("ChatGPT sign-in"))
-        private const val RETURN_TIMEOUT_MS = 180_000L
-        private suspend fun awaitActivity() = withTimeout(RETURN_TIMEOUT_MS) { visible.filterNotNull().first() }
+    data class SearchResult(val title: String, val url: String)
+}
 
-        private var finishingLogin = false
-        private var signing = false
-        private var browserUrl: Uri? = null
-        private var cancelCallback: (() -> Unit)? = null
-        private var signInError: String? = null
-        private var message = ""
-        private var denialPending = false
+// ---------- ViewModel (placeholder for future state) ----------
 
-        internal fun skydiveDenied() {
-            denialPending = true
-            update("")
-        }
+class SearchViewModel : ViewModel() {
+}
 
-        fun update(text: String? = null) {
-            if (text != null) message = text
-            visible.value?.refresh()
-        }
+class SearchViewModelFactory : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        return SearchViewModel() as T
     }
 }
