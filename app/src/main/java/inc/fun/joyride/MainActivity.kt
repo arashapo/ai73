@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -54,6 +55,9 @@ class MainActivity : ComponentActivity() {
     private var isListening = false
     private var cursorSize = 0
 
+    // AudioManager for system volume control.
+    private lateinit var audioManager: AudioManager
+
     // Messenger typing panel
     private lateinit var messengerInput: EditText
     private lateinit var messengerSendButton: Button
@@ -86,6 +90,7 @@ class MainActivity : ComponentActivity() {
         }
 
         cursorSize = dp(28)
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
         root = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -560,6 +565,33 @@ class MainActivity : ComponentActivity() {
         voiceButton.text = getString(R.string.voice_button)
     }
 
+    // ---------- Volume control ----------
+    private fun increaseVolume() {
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (current < max) {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, current + 1, 0)
+            resultLabel.text = "صدا زیاد شد."
+        } else {
+            resultLabel.text = "صدا حداکثری است."
+        }
+    }
+
+    private fun decreaseVolume() {
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (current > 0) {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, current - 1, 0)
+            resultLabel.text = "صدا کاهش یافت."
+        } else {
+            resultLabel.text = "صدا حداقل است."
+        }
+    }
+
+    private fun muteVolume() {
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        resultLabel.text = "صدا خاموش شد."
+    }
+
     private fun handlePersianCommand(text: String) {
         val t = text.trim().lowercase()
         // Music search command.
@@ -598,6 +630,19 @@ class MainActivity : ComponentActivity() {
             messengerInput.visibility = View.VISIBLE
             messengerSendButton.visibility = View.VISIBLE
             resultLabel.text = getString(R.string.messenger_opening)
+            return
+        }
+        // Volume control commands.
+        if (t.contains("صدا را زیاد کن") || t.contains("صدا زیاد کن") || t.contains("صدا را بالا کن") || t.contains("بالا کن صدای")) {
+            increaseVolume()
+            return
+        }
+        if (t.contains("صدا را کم کن") || t.contains("صدا کم کن") || t.contains("صدا را پایین کن") || t.contains("پایین کن صدای")) {
+            decreaseVolume()
+            return
+        }
+        if (t.contains("بی صدا کن") || t.contains("صدا را خاموش") || t.contains("صورت صدا") || t.contains("صوت خاموش")) {
+            muteVolume()
             return
         }
         // Fallback: treat as a web search.

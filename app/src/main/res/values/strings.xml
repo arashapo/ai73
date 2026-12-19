@@ -24,4 +24,9 @@
     <string name="messenger_opening">مسنجر باز می‌شود…</string>
     <string name="messenger_not_found">برنامه مسنجر پیدا نشد.</string>
     <string name="messenger_copied">متن کپی شد. در مسنجر چسبانید.</string>
+    <string name="volume_increased">صدا زیاد شد.</string>
+    <string name="volume_decreased">صدا کاهش یافت.</string>
+    <string name="volume_muted">صدا خاموش شد.</string>
+    <string name="volume_max">صدا حداکثری است.</string>
+    <string name="volume_min">صدا حداقل است.</string>
 </resources>
