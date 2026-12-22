@@ -842,6 +842,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // Device settings and hardware controls are handled before general question/search routing.
+        if (handleSystemControlCommand(normalized)) return;
+
         // 1. Route genuine information questions to search, but keep polite device-action requests executable.
         if (PersianUtteranceClassifier.isInformationalQuestion(normalized)) {
             performQuestionAnswer(normalized)
@@ -893,6 +896,85 @@ class MainActivity : ComponentActivity() {
                 // network search. Ask the user to clarify instead.
                 sayAndShow("این جمله رو متوجه نشدم. لطفاً بگو چه کاری انجام بدم؛ مثلاً تماس، پیامک، بازکردن برنامه، جستجو یا کنترل صدا.")
             }
+        }
+    }
+
+    /**
+     * Executes controls that Android permits directly. For protected system toggles,
+     * opens the official system panel/settings instead of pretending the toggle succeeded.
+     */
+    private fun handleSystemControlCommand(text: String): Boolean {
+        val turnOn = listOf("روشن کن", "فعال کن", "روشنش کن", "فعال‌اش کن", "وصل کن", "روشنش").any { text.contains(it) }
+        val turnOff = listOf("خاموش کن", "غیرفعال کن", "قطع کن", "خاموشش کن", "غیر فعال کن").any { text.contains(it) }
+        if (!turnOn && !turnOff) return false
+
+        val isWifi = listOf("وای فای", "وایفای", "wifi", "وایرلس").any { text.contains(it) }
+        val isBluetooth = listOf("بلوتوث", "بلوتوت", "bluetooth").any { text.contains(it) }
+        val isMobileData = listOf("داده همراه", "اینترنت سیم کارت", "اینترنت سیم‌کارت", "دیتای موبایل", "mobile data").any { text.contains(it) }
+        val isAirplane = listOf("حالت پرواز", "پرواز", "airplane").any { text.contains(it) }
+        val isTorch = listOf("چراغ قوه", "چراغ‌قوه", "فلش", "flashlight", "torch").any { text.contains(it) }
+        val isBrightness = listOf("نور صفحه", "روشنایی صفحه", "نور نمایشگر", "روشنایی نمایشگر").any { text.contains(it) }
+        val isDnd = listOf("مزاحم نشو", "عدم مزاحمت", "do not disturb").any { text.contains(it) }
+
+        return try {
+            when {
+                isTorch -> {
+                    val cameraManager = getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+                    val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                        cameraManager.getCameraCharacteristics(id)
+                            .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                    }
+                    if (cameraId == null) {
+                        sayAndShow("چراغ قوه در این گوشی در دسترس نیست.")
+                    } else {
+                        cameraManager.setTorchMode(cameraId, turnOn)
+                        sayAndShow(if (turnOn) "چراغ قوه روشن شد." else "چراغ قوه خاموش شد.")
+                    }
+                }
+                isBrightness -> {
+                    if (!Settings.System.canWrite(this)) {
+                        sayAndShow("برای تغییر مستقیم نور صفحه، اجازه تنظیم روشنایی لازم است. صفحه اجازه را باز می‌کنم.")
+                        val permissionIntent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                            Uri.parse("package:$packageName"))
+                        startActivity(permissionIntent)
+                    } else {
+                        val value = if (turnOn) 220 else 35
+                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, value)
+                        sayAndShow(if (turnOn) "روشنایی صفحه بیشتر شد." else "روشنایی صفحه کمتر شد.")
+                    }
+                }
+                isWifi -> {
+                    sayAndShow("پنل اینترنت اندروید باز می‌شود؛ تغییر وای‌فای را از همان‌جا انجام بده.")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                    } else startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                }
+                isBluetooth -> {
+                    sayAndShow("تنظیمات بلوتوث باز می‌شود؛ وضعیت را از پنل سیستم تغییر بده.")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startActivity(Intent(Settings.Panel.ACTION_BLUETOOTH))
+                    } else startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                }
+                isMobileData -> {
+                    sayAndShow("پنل اینترنت باز می‌شود؛ تغییر داده همراه از تنظیمات سیستم انجام می‌شود.")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                    } else startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                }
+                isAirplane -> {
+                    sayAndShow("تنظیمات شبکه باز می‌شود؛ حالت پرواز را از پنل سیستم تغییر بده.")
+                    startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                }
+                isDnd -> {
+                    sayAndShow("تنظیمات مزاحم نشو باز می‌شود. برای تغییر وضعیت، دسترسی مربوط را در سیستم فعال کن.")
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                }
+                else -> return false
+            }
+            true
+        } catch (_: Exception) {
+            sayAndShow("باز کردن کنترل این قابلیت ممکن نشد.")
+            true
         }
     }
 
