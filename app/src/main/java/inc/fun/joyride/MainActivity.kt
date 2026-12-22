@@ -797,6 +797,7 @@ class MainActivity : ComponentActivity() {
         // App-launch intent takes priority over SMS-send intent for phrases such as
         // «برنامه اس ام اس رو باز کن» and «پیامک‌ها رو بیار بالا».
         if (isOpenAppCommand(candidate)) return true
+        if (isScreenCopyCommand(candidate) || isSpeakerCommand(candidate)) return true
         if (isSmsCommand(candidate) || isCallCommand(candidate)) return true
         if (isLocalFileCommandCandidate(candidate)) return true
         if (isRecentMusicSelectionCommand(candidate)) return true
@@ -851,6 +852,9 @@ class MainActivity : ComponentActivity() {
             prepareSmsCommand(text)
             return
         }
+
+        if (handleSpeakerCommand(normalized)) return
+        if (handleScreenCopyCommand(normalized)) return
 
         val spokenNumber = extractPhoneNumber(normalized)
         if (spokenNumber != null && isDirectCallPhrase(normalized)) {
@@ -1166,20 +1170,54 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Executes controls that Android permits directly. For protected system toggles,
-     * opens the official system panel/settings instead of pretending the toggle succeeded.
+     * Executes controls that Android permits directly. Protected system toggles
+     * continue to use their official settings panels.
      */
     private fun handleSystemControlCommand(text: String): Boolean {
+        val isBrightness = listOf("نور صفحه", "روشنایی صفحه", "نور نمایشگر", "روشنایی نمایشگر", "نور گوشی", "روشنایی گوشی")
+            .any { text.contains(it) }
+        val brightnessUp = listOf("زیاد کن", "بیشتر کن", "بالا ببر", "روشن تر", "روشن‌تر", "زیادتر")
+            .any { text.contains(it) }
+        val brightnessDown = listOf("کم کن", "کمتر کن", "پایین بیار", "تاریک تر", "تیره تر", "تاریک‌تر")
+            .any { text.contains(it) }
         val turnOn = listOf("روشن کن", "فعال کن", "روشنش کن", "فعال‌اش کن", "وصل کن", "روشنش").any { text.contains(it) }
         val turnOff = listOf("خاموش کن", "غیرفعال کن", "قطع کن", "خاموشش کن", "غیر فعال کن").any { text.contains(it) }
-        if (!turnOn && !turnOff) return false
 
+        if (isBrightness && (brightnessUp || brightnessDown || turnOn || turnOff)) {
+            if (!Settings.System.canWrite(this)) {
+                sayAndShow("برای تغییر مستقیم نور صفحه، یک‌بار اجازه تنظیم روشنایی را فعال کن.")
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+                return true
+            }
+            return try {
+                val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 120)
+                val value = when {
+                    brightnessUp -> (current + 35).coerceAtMost(255)
+                    brightnessDown -> (current - 35).coerceAtLeast(10)
+                    turnOn -> 230
+                    else -> 20
+                }
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, value)
+                sayAndShow(when {
+                    brightnessUp -> "نور صفحه بیشتر شد."
+                    brightnessDown -> "نور صفحه کمتر شد."
+                    turnOn -> "روشنایی صفحه زیاد شد."
+                    else -> "روشنایی صفحه کم شد."
+                })
+                true
+            } catch (_: Exception) {
+                sayAndShow("تغییر روشنایی صفحه ممکن نشد.")
+                true
+            }
+        }
+
+        if (!turnOn && !turnOff) return false
         val isWifi = listOf("وای فای", "وایفای", "wifi", "وایرلس").any { text.contains(it) }
         val isBluetooth = listOf("بلوتوث", "بلوتوت", "bluetooth").any { text.contains(it) }
         val isMobileData = listOf("داده همراه", "اینترنت سیم کارت", "اینترنت سیم‌کارت", "دیتای موبایل", "mobile data").any { text.contains(it) }
         val isAirplane = listOf("حالت پرواز", "پرواز", "airplane").any { text.contains(it) }
         val isTorch = listOf("چراغ قوه", "چراغ‌قوه", "فلش", "flashlight", "torch").any { text.contains(it) }
-        val isBrightness = listOf("نور صفحه", "روشنایی صفحه", "نور نمایشگر", "روشنایی نمایشگر").any { text.contains(it) }
         val isDnd = listOf("مزاحم نشو", "عدم مزاحمت", "do not disturb").any { text.contains(it) }
 
         return try {
@@ -1193,35 +1231,19 @@ class MainActivity : ComponentActivity() {
                         setFlashlight(turnOn)
                     }
                 }
-                isBrightness -> {
-                    if (!Settings.System.canWrite(this)) {
-                        sayAndShow("برای تغییر مستقیم نور صفحه، اجازه تنظیم روشنایی لازم است. صفحه اجازه را باز می‌کنم.")
-                        val permissionIntent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                            Uri.parse("package:$packageName"))
-                        startActivity(permissionIntent)
-                    } else {
-                        val value = if (turnOn) 220 else 35
-                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, value)
-                        sayAndShow(if (turnOn) "روشنایی صفحه بیشتر شد." else "روشنایی صفحه کمتر شد.")
-                    }
-                }
                 isWifi -> {
                     sayAndShow("پنل اینترنت اندروید باز می‌شود؛ تغییر وای‌فای را از همان‌جا انجام بده.")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
-                    } else startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                    else startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                 }
                 isBluetooth -> {
                     sayAndShow("تنظیمات بلوتوث باز می‌شود؛ وضعیت را از پنل سیستم تغییر بده.")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                    } else startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                    startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                 }
                 isMobileData -> {
                     sayAndShow("پنل اینترنت باز می‌شود؛ تغییر داده همراه از تنظیمات سیستم انجام می‌شود.")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
-                    } else startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                    else startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
                 }
                 isAirplane -> {
                     sayAndShow("تنظیمات شبکه باز می‌شود؛ حالت پرواز را از پنل سیستم تغییر بده.")
@@ -1238,6 +1260,59 @@ class MainActivity : ComponentActivity() {
             sayAndShow("باز کردن کنترل این قابلیت ممکن نشد.")
             true
         }
+    }
+
+    private fun isSpeakerCommand(text: String): Boolean {
+        val target = listOf("اسپیکر", "بلندگو", "بلندگوی مکالمه", "speaker", "speakerphone")
+            .any { text.contains(it) }
+        val action = listOf("روشن", "فعال", "وصل", "خاموش", "غیرفعال", "قطع")
+            .any { text.contains(it) }
+        return target && action
+    }
+
+    private fun handleSpeakerCommand(text: String): Boolean {
+        if (!isSpeakerCommand(text)) return false
+        val enable = listOf("روشن", "فعال", "وصل").any { text.contains(it) }
+        val disable = listOf("خاموش", "غیرفعال", "قطع").any { text.contains(it) }
+        if (enable == disable) {
+            sayAndShow("بگو اسپیکر مکالمه رو روشن کنم یا خاموش.")
+            return true
+        }
+        val inCall = audioManager.mode == AudioManager.MODE_IN_CALL ||
+            audioManager.mode == AudioManager.MODE_IN_COMMUNICATION
+        if (!inCall) {
+            sayAndShow("برای تغییر بلندگوی مکالمه، اول تماس باید برقرار باشه.")
+            return true
+        }
+        return try {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = enable
+            sayAndShow(if (enable) "بلندگوی مکالمه روشن شد." else "بلندگوی مکالمه خاموش شد.")
+            true
+        } catch (_: Exception) {
+            sayAndShow("تغییر بلندگوی مکالمه ممکن نشد.")
+            true
+        }
+    }
+
+    private fun isScreenCopyCommand(text: String): Boolean {
+        val copyAction = listOf("کپی کن", "کپی بگیر", "کپی‌برداری کن", "بردار کپی کن")
+            .any { text.contains(it) }
+        val target = listOf("صفحه", "متن", "پیام", "نوشته", "این رو", "اینو", "مطالب")
+            .any { text.contains(it) }
+        return copyAction && target
+    }
+
+    private fun handleScreenCopyCommand(text: String): Boolean {
+        if (!isScreenCopyCommand(text)) return false
+        if (!ScreenTextAccessibilityService.isEnabled()) {
+            sayAndShow("برای کپی متن از برنامه‌های دیگر، دسترسی کپی متن صفحه را یک‌بار در تنظیمات دسترس‌پذیری فعال کن.")
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return true
+        }
+        val copied = ScreenTextAccessibilityService.copyFromActiveScreen()
+        sayAndShow(if (copied) "متن قابل‌خواندن صفحه کپی شد." else "متن قابل‌کپی در این صفحه پیدا نکردم؛ ممکنه صفحه اجازه خواندن متن نده.")
+        return true
     }
 
     private fun setFlashlight(enabled: Boolean) {
@@ -1798,19 +1873,18 @@ class MainActivity : ComponentActivity() {
         }
 
         // Volume control.
-        if (text.contains("صدا را زیاد کن") || text.contains("صدا زیاد کن") ||
-            text.contains("صدا را بالا کن") || text.contains("بالا کن صدای") ||
-            text.contains("بلندتر کن صدای") || text.contains("بلندتر صدای")) {
+        if (listOf("صدا را زیاد کن", "صدا زیاد کن", "صدا را بالا کن", "بالا کن صدای",
+            "بلندتر کن صدای", "بلندتر صدای", "ولوم گوشی رو زیاد کن", "ولوم رو زیاد کن",
+            "صدای گوشی رو زیاد کن", "صدای گوشی را زیاد کن", "صداشو زیاد کن").any { text.contains(it) }) {
             return IntentType.VOLUME_UP
         }
-        if (text.contains("صدا را کم کن") || text.contains("صدا کم کن") ||
-            text.contains("صدا را پایین کن") || text.contains("پایین کن صدای") ||
-            text.contains("کمتر کن صدای") || text.contains("کمتر صدای")) {
+        if (listOf("صدا را کم کن", "صدا کم کن", "صدا را پایین کن", "پایین کن صدای",
+            "کمتر کن صدای", "کمتر صدای", "ولوم گوشی رو کم کن", "ولوم رو کم کن",
+            "صدای گوشی رو کم کن", "صدای گوشی را کم کن", "صداشو کم کن").any { text.contains(it) }) {
             return IntentType.VOLUME_DOWN
         }
-        if (text.contains("بی صدا کن") || text.contains("صدا را خاموش") ||
-            text.contains("صورت صدا") || text.contains("صوت خاموش") ||
-            text.contains("موت کن صدای") || text.contains("خاموش کن صدای")) {
+        if (listOf("بی صدا کن", "صدا را خاموش", "صوت خاموش", "موت کن صدای",
+            "خاموش کن صدای", "ولوم رو قطع کن", "صدای گوشی رو قطع کن").any { text.contains(it) }) {
             return IntentType.VOLUME_MUTE
         }
 
