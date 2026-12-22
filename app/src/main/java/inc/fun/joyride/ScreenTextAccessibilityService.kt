@@ -9,8 +9,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 
 /**
- * Reads visible, accessibility-exposed text from the active screen when explicitly
- * requested by the user, then copies it to the clipboard.
+ * Performs explicit user-requested actions on accessibility-exposed screen elements.
+ * It does not continuously capture, store, or transmit screen content.
  */
 class ScreenTextAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -36,7 +36,7 @@ class ScreenTextAccessibilityService : AccessibilityService() {
 
     /**
      * Click a visible element by its accessible text or content description.
-     * Only exact/contained visible labels are considered; coordinates are never guessed.
+     * Only exact visible labels are considered; ambiguous matches are rejected and coordinates are never guessed.
      */
     fun clickVisibleText(label: String): Boolean {
         val query = label.trim()
