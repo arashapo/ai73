@@ -753,37 +753,43 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------- Volume control ----------
-    private fun increaseVolume() {
+    private fun increaseVolume(): Boolean {
         val stream = AudioManager.STREAM_MUSIC
         val current = audioManager.getStreamVolume(stream)
         val max = audioManager.getStreamMaxVolume(stream)
-        if (current < max) {
-            val expected = current + 1
-            audioManager.setStreamVolume(stream, expected, AudioManager.FLAG_SHOW_UI)
-            val actual = audioManager.getStreamVolume(stream)
-            sayAndShow(if (actual == expected) "صدای پخش گوشی بیشتر شد و مقدار جدید تأیید شد." else "درخواست افزایش صدا ثبت شد، اما مقدار جدید تأیید نشد.")
-        } else {
+        if (current >= max) {
             sayAndShow("صدای پخش گوشی از قبل روی حداکثر است.")
+            return true
         }
+        val expected = current + 1
+        audioManager.setStreamVolume(stream, expected, AudioManager.FLAG_SHOW_UI)
+        val actual = audioManager.getStreamVolume(stream)
+        val verified = actual == expected
+        sayAndShow(if (verified) "صدای پخش گوشی بیشتر شد و مقدار جدید تأیید شد." else "درخواست افزایش صدا ثبت شد، اما مقدار جدید تأیید نشد.")
+        return verified
     }
 
-    private fun decreaseVolume() {
+    private fun decreaseVolume(): Boolean {
         val stream = AudioManager.STREAM_MUSIC
         val current = audioManager.getStreamVolume(stream)
-        if (current > 0) {
-            val expected = current - 1
-            audioManager.setStreamVolume(stream, expected, AudioManager.FLAG_SHOW_UI)
-            val actual = audioManager.getStreamVolume(stream)
-            sayAndShow(if (actual == expected) "صدای پخش گوشی کمتر شد و مقدار جدید تأیید شد." else "درخواست کاهش صدا ثبت شد، اما مقدار جدید تأیید نشد.")
-        } else {
+        if (current <= 0) {
             sayAndShow("صدای پخش گوشی از قبل روی حداقل است.")
+            return true
         }
+        val expected = current - 1
+        audioManager.setStreamVolume(stream, expected, AudioManager.FLAG_SHOW_UI)
+        val actual = audioManager.getStreamVolume(stream)
+        val verified = actual == expected
+        sayAndShow(if (verified) "صدای پخش گوشی کمتر شد و مقدار جدید تأیید شد." else "درخواست کاهش صدا ثبت شد، اما مقدار جدید تأیید نشد.")
+        return verified
     }
 
-    private fun muteVolume() {
+    private fun muteVolume(): Boolean {
         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
         val actual = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        sayAndShow(if (actual == 0) "صدای پخش گوشی قطع شد و مقدار صفر تأیید شد." else "درخواست قطع صدا ثبت شد، اما مقدار صفر تأیید نشد.")
+        val verified = actual == 0
+        sayAndShow(if (verified) "صدای پخش گوشی قطع شد و مقدار صفر تأیید شد." else "درخواست قطع صدا ثبت شد، اما مقدار صفر تأیید نشد.")
+        return verified
     }
 
     private fun isLikelyCommandCandidate(candidate: String): Boolean {
@@ -860,13 +866,36 @@ class MainActivity : ComponentActivity() {
                 try {
                     for (step in plan.steps) {
                         when (step.intent) {
-                            PersianIntentRecognizer.Intent.VOLUME_UP -> increaseVolume()
-                            PersianIntentRecognizer.Intent.VOLUME_DOWN -> decreaseVolume()
-                            PersianIntentRecognizer.Intent.VOLUME_MUTE -> muteVolume()
+                            PersianIntentRecognizer.Intent.VOLUME_UP -> {
+                                if (!increaseVolume()) {
+                                    sayAndShow("مرحله ${step.index} تأیید نشد؛ ادامه برنامه متوقف شد.")
+                                    return
+                                }
+                            }
+                            PersianIntentRecognizer.Intent.VOLUME_DOWN -> {
+                                if (!decreaseVolume()) {
+                                    sayAndShow("مرحله ${step.index} تأیید نشد؛ ادامه برنامه متوقف شد.")
+                                    return
+                                }
+                            }
+                            PersianIntentRecognizer.Intent.VOLUME_MUTE -> {
+                                if (!muteVolume()) {
+                                    sayAndShow("مرحله ${step.index} تأیید نشد؛ ادامه برنامه متوقف شد.")
+                                    return
+                                }
+                            }
                             PersianIntentRecognizer.Intent.BRIGHTNESS_UP,
                             PersianIntentRecognizer.Intent.BRIGHTNESS_DOWN -> {
-                                if (!handleSystemControlCommand(normalizePersian(step.text))) {
-                                    sayAndShow("مرحله ${step.index} اجرا نشد؛ ادامه برنامه متوقف شد.")
+                                val before = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 120)
+                                val expected = if (step.intent == PersianIntentRecognizer.Intent.BRIGHTNESS_UP) {
+                                    (before + 35).coerceAtMost(255)
+                                } else {
+                                    (before - 35).coerceAtLeast(10)
+                                }
+                                val handled = handleSystemControlCommand(normalizePersian(step.text))
+                                val actual = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+                                if (!handled || actual != expected) {
+                                    sayAndShow("مرحله ${step.index} تأیید نشد؛ ادامه برنامه متوقف شد.")
                                     return
                                 }
                             }
