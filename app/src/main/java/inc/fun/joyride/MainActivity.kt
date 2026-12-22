@@ -762,7 +762,8 @@ class MainActivity : ComponentActivity() {
             target = target.replace(phrase, " ")
         }
         listOf("لطفاً", "لطفا", "همین", "الان", "دیگه", "برام", "برای من",
-            "به", "برای", "با", "یه", "یک", "رو", "را", "بفرست", "بده", "ارسال", "کن").forEach {
+            "به", "برای", "با", "یه", "یک", "رو", "را", "بفرست", "بده", "ارسال", "کن",
+            "پیام بده", "پیام بفرست", "یه پیام بده", "یک پیام بده", "پیامک بزن", "اس ام اس بزن", "پیام بزن").forEach {
             target = target.replace(it, " ")
         }
         return target.replace(Regex("\\s+"), " ").trim()
@@ -1083,7 +1084,10 @@ class MainActivity : ComponentActivity() {
         "یک پیامک ارسال کن"
     )
 
-    private fun isSmsCommand(text: String): Boolean = smsCommandPhrases.any { text.contains(it) }
+    private fun isSmsCommand(text: String): Boolean =
+        smsCommandPhrases.any { text.contains(it) } ||
+            listOf("پیام بده", "پیام بفرست", "یه پیام بده", "یک پیام بده",
+                "پیامک بزن", "اس ام اس بزن", "پیام بزن").any { text.contains(it) }
 
     private fun normalizePersian(text: String): String {
         return text
