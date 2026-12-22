@@ -33,6 +33,7 @@ class WakeWordService : Service() {
     private var waitingForCommand = false
     private var destroyed = false
     private var restarting = false
+    private var paused = false
 
     override fun onCreate() {
         super.onCreate()
@@ -45,17 +46,36 @@ class WakeWordService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (ContextCompatCompat.hasRecordAudio(this)) {
-            beginWakeListening()
-        } else {
-            updateNotification("برای فعال‌شدن شنود، اجازه میکروفون لازم است.")
-            stopSelf()
+        when (intent?.action) {
+            ACTION_PAUSE -> {
+                paused = true
+                restarting = false
+                handler.removeCallbacksAndMessages(null)
+                destroyRecognizer()
+                updateNotification("فرمان در حال پردازش است؛ شنود موقتاً متوقف شد.")
+            }
+            ACTION_RESUME -> {
+                paused = false
+                waitingForCommand = false
+                restarting = false
+                handler.removeCallbacksAndMessages(null)
+                beginWakeListening()
+            }
+            else -> {
+                if (ContextCompatCompat.hasRecordAudio(this)) {
+                    paused = false
+                    beginWakeListening()
+                } else {
+                    updateNotification("برای فعال‌شدن شنود، اجازه میکروفون لازم است.")
+                    stopSelf()
+                }
+            }
         }
         return START_STICKY
     }
 
     private fun beginWakeListening() {
-        if (destroyed || waitingForCommand || restarting) return
+        if (destroyed || paused || waitingForCommand || restarting) return
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
             updateNotification("تشخیص‌گر آفلاین روی این گوشی در دسترس نیست؛ اتصال اینترنت استفاده نمی‌شود.")
             scheduleRestart(8000)
@@ -161,7 +181,7 @@ class WakeWordService : Service() {
     }
 
     private fun scheduleRestart(delay: Long) {
-        if (destroyed || restarting) return
+        if (destroyed || paused || restarting) return
         restarting = true
         handler.postDelayed({
             restarting = false
@@ -212,6 +232,8 @@ class WakeWordService : Service() {
 
     companion object {
         const val ACTION_WAKE_COMMAND = "inc.fun.joyride.ACTION_WAKE_COMMAND"
+        const val ACTION_PAUSE = "inc.fun.joyride.ACTION_PAUSE_WAKE"
+        const val ACTION_RESUME = "inc.fun.joyride.ACTION_RESUME_WAKE"
         const val EXTRA_COMMAND = "inc.fun.joyride.EXTRA_COMMAND"
         private const val CHANNEL_ID = "joyride_offline_wake"
         private const val NOTIFICATION_ID = 7301
