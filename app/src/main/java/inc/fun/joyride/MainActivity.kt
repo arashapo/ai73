@@ -972,11 +972,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleContactChoice(answer: String) {
-        val index = when (answer) {
+        val ordinalIndex = when (answer) {
             "اول", "اولی", "یک", "یکی", "نفر اول", "شماره یک", "1" -> 0
             "دوم", "دومی", "دو", "نفر دوم", "شماره دو", "2" -> 1
             else -> -1
         }
+        val answerKeys = contactSearchKeys(answer)
+        val nameMatches = pendingContactChoices.indices.filter { index ->
+            contactSearchKeys(pendingContactChoices[index].first).any { it in answerKeys }
+        }
+        val index = if (ordinalIndex >= 0) ordinalIndex else nameMatches.singleOrNull() ?: -1
         if (index !in pendingContactChoices.indices) {
             sayAndShow("متوجه نشدم؛ بگو اولی یا دومی.")
             voiceFollowUpRetries = 0
