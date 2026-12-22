@@ -416,8 +416,71 @@ internal object PhoneVocabulary {
         "اپ رو" to "برنامه"
     )
 
-    private val orderedAliases = aliases
+    /**
+     * Spoken requests are highly variable in Persian. Expand the curated action
+     * phrases with common polite/colloquial openings and closings. Each complete
+     * generated utterance maps to one safe canonical command phrase.
+     */
+    private fun generatedAliases(): List<Pair<String, String>> {
+        val openings = listOf(
+            "", "لطفا ", "لطفاً ", "میشه ", "میشه لطفا ", "میشه لطفاً ",
+            "میتونی ", "می تونی ", "برام ", "برای من ", "الان ",
+            "همین الان ", "خواهشا ", "خواهش می کنم ", "یه زحمت "
+        )
+        val closings = listOf(
+            "", " لطفا", " لطفاً", " الان", " همین الان",
+            " دیگه", " برام", " لطفا دیگه"
+        )
+        val actions = listOf(
+            // Calling
+            listOf(
+                "زنگ بزن" to "تماس بگیر",
+                "تماس بگیر" to "تماس بگیر",
+                "تلفن بزن" to "تماس بگیر",
+                "شماره گیری کن" to "تماس بگیر"
+            ),
+            // SMS / text messages
+            listOf(
+                "پیامک بده" to "پیامک بده",
+                "پیامک بفرست" to "پیامک بفرست",
+                "اس ام اس بده" to "پیامک بده",
+                "اس ام اس بفرست" to "پیامک بفرست",
+                "پیام بده" to "پیام بده",
+                "پیام بفرست" to "پیام بفرست"
+            ),
+            // Sound controls
+            listOf(
+                "صدا را زیاد کن" to "صدا را زیاد کن",
+                "صدا زیاد کن" to "صدا را زیاد کن",
+                "صدا را کم کن" to "صدا را کم کن",
+                "صدا کم کن" to "صدا را کم کن",
+                "صدا را خاموش کن" to "صدا را خاموش کن"
+            ),
+            // Music and web search
+            listOf(
+                "آهنگ پخش کن" to "آهنگ پخش کن",
+                "موزیک پخش کن" to "آهنگ پخش کن",
+                "جستجو کن" to "جستجو کن",
+                "سرچ کن" to "جستجو کن"
+            )
+        )
+        val result = mutableListOf<Pair<String, String>>()
+        for (family in actions) {
+            for ((spoken, canonical) in family) {
+                for (opening in openings) {
+                    for (closing in closings) {
+                        if (opening.isEmpty() && closing.isEmpty()) continue
+                        result += (opening + spoken + closing) to canonical
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private val orderedAliases = (aliases + generatedAliases())
         .distinctBy { it.first }
+        .take(1000)
         .sortedByDescending { it.first.length }
 
     /** Normalize colloquial phrases without modifying substrings inside other words. */
