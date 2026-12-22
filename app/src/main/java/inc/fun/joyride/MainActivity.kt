@@ -834,6 +834,13 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // Explicit negative commands must never execute the opposite action.
+        // This check must run before app-launch and SMS routing.
+        if (isNegatedActionRequest(normalized)) {
+            sayAndShow("متوجه شدم؛ این کار رو انجام نمی‌دم.")
+            return
+        }
+
         // Resolve explicit app-opening requests before SMS sending. Mentioning
         // «اس ام اس» or «پیامک» as an app name must never start the send-message flow.
         if (handleOpenAppCommand(normalized)) return
@@ -852,12 +859,6 @@ class MainActivity : ComponentActivity() {
             val spokenBack = spokenNumber.toCharArray().joinToString(" ")
             sayAndShow("الان با این شماره تماس می‌گیرم: $spokenBack. تأیید می‌کنی؟ بگو بله یا نه.")
             mainHandler.postDelayed({ startListening() }, 3500)
-            return
-        }
-
-        // Explicit negative commands must never execute the opposite action.
-        if (isNegatedActionRequest(normalized)) {
-            sayAndShow("متوجه شدم؛ این کار رو انجام نمی‌دم.")
             return
         }
 
@@ -1684,11 +1685,57 @@ class MainActivity : ComponentActivity() {
         return hasUp && hasDown
     }
 
+    // Hundreds of natural Persian variants map to one semantic action:
+    // launch the messaging app's main screen (never compose/send an SMS).
+    private val messagingOpenCommandPhrases: List<String> by lazy {
+        val targets = listOf(
+            "برنامه اس ام اس", "برنامه اس‌ام‌اس", "برنامه sms", "اپلیکیشن اس ام اس",
+            "اپلیکیشن sms", "اپ اس ام اس", "اپ sms", "برنامه پیامک", "اپ پیامک",
+            "اپلیکیشن پیامک", "برنامه پیام ها", "برنامه پیام‌ها", "برنامه پیامها",
+            "برنامه پیام رسان", "برنامه پیام‌رسان", "برنامه messages", "اس ام اس",
+            "اس‌ام‌اس", "sms", "پیامک", "پیام ها", "پیام‌ها", "پیامها",
+            "پیام رسان", "پیام‌رسان", "messaging", "messages"
+        )
+        val actions = listOf(
+            "باز کن", "بازش کن", "اجرا کن", "اجراش کن", "راه بنداز",
+            "راه‌اندازی کن", "بیار بالا", "بیارش بالا", "بالا بیار",
+            "بیاور بالا", "بیار جلو", "باز کن برام", "بازش کن برام",
+            "اجرا کن برام", "فعال کن", "ببر بالا", "بیارش جلو"
+        )
+        val variants = mutableSetOf<String>()
+        for (target in targets) {
+            for (action in actions) {
+                variants += "$target رو $action"
+                variants += "$target را $action"
+                variants += "لطفا $target رو $action"
+                variants += "لطفاً $target را $action"
+            }
+        }
+        val entryPhrases = listOf("برو توی", "برو تو", "برو داخل", "وارد شو به", "برو به")
+        for (target in targets) {
+            for (entry in entryPhrases) {
+                variants += "$entry $target"
+                variants += "لطفا $entry $target"
+            }
+        }
+        variants.toList()
+    }
+
     private fun isOpenAppCommand(text: String): Boolean {
         val value = normalizePersian(text)
+        // Do not execute a launch when the user explicitly rejects it.
+        if (listOf(
+                "باز نکن", "بازش نکن", "اجرا نکن", "اجراش نکن",
+                "نرو تو", "وارد نشو", "بازش نکن لطفا", "باز نکن لطفا",
+                "نمیخوام باز کنی", "نمی خواهم باز کنی", "قصد ندارم باز کنم"
+            ).any { value.contains(it) }) return false
+
+        if (messagingOpenCommandPhrases.any { value.contains(it) }) return true
+
         val hasOpenVerb = listOf(
             "باز کن", "بازش کن", "بازش", "اجرا کن", "راه بنداز", "راه‌اندازی کن",
-            "بیار بالا", "بیارش بالا", "بیار برنامه", "بیاور بالا", "بالا بیار", "ببر بالا"
+            "بیار بالا", "بیارش بالا", "بیار برنامه", "بیاور بالا", "بالا بیار",
+            "ببر بالا", "فعال کن"
         ).any { value.contains(it) } ||
             listOf("برو تو ", "برو توی ", "برو داخل ", "وارد ", "برو به ").any { value.startsWith(it) }
         val hasAppTarget = listOf(
