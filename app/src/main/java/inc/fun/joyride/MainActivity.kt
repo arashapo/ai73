@@ -1870,12 +1870,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun classifyIntent(text: String): IntentType {
-        // Calls must be detected before generic search or app-opening commands.
+        // Preserve the established high-confidence contact/SMS detectors first.
         if (isSmsCommand(text)) return IntentType.SEND_SMS
-        if (isCallCommand(text)) {
-            return IntentType.CALL_CONTACT
+        if (isCallCommand(text)) return IntentType.CALL_CONTACT
+
+        // Stage 1: shared Persian intent recognition. This recognizer combines
+        // action + target instead of relying on a single keyword. Specialized
+        // handlers (app launch, speaker, brightness, SMS confirmation) still
+        // run earlier in handlePersianCommand and retain their safety checks.
+        when (PersianIntentRecognizer.recognize(text).intent) {
+            PersianIntentRecognizer.Intent.CALL -> return IntentType.CALL_CONTACT
+            PersianIntentRecognizer.Intent.SEND_SMS -> return IntentType.SEND_SMS
+            PersianIntentRecognizer.Intent.MUSIC -> return IntentType.MUSIC_SEARCH
+            PersianIntentRecognizer.Intent.WEB_SEARCH -> return IntentType.WEB_SEARCH
+            PersianIntentRecognizer.Intent.OPEN_APP -> return IntentType.OPEN_APP_OR_SETTINGS
+            PersianIntentRecognizer.Intent.MESSENGER -> return IntentType.MESSENGER_TYPING
+            PersianIntentRecognizer.Intent.VOLUME_UP -> return IntentType.VOLUME_UP
+            PersianIntentRecognizer.Intent.VOLUME_DOWN -> return IntentType.VOLUME_DOWN
+            PersianIntentRecognizer.Intent.VOLUME_MUTE -> return IntentType.VOLUME_MUTE
+            else -> Unit
         }
 
+        // Legacy fallbacks remain during migration so existing supported
+        // commands are not lost while the semantic stages are added in order.
         // Volume control.
         if (listOf("صدا را زیاد کن", "صدا زیاد کن", "صدا را بالا کن", "بالا کن صدای",
             "بلندتر کن صدای", "بلندتر صدای", "ولوم گوشی رو زیاد کن", "ولوم رو زیاد کن",
