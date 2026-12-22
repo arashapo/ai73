@@ -1350,10 +1350,12 @@ class MainActivity : ComponentActivity() {
                     val message = if (found.size == 1) "فایل پیدا شد. مسیرش: ${found.first()}"
                         else "چند فایل مشابه پیدا کردم:\\n" + found.mapIndexed { index, path -> "${index + 1}. $path" }.joinToString("\n")
                     resultLabel.text = message
-                    textToSpeech?.speak(
-                        if (found.size == 1) "فایل پیدا شد. در پوشه ${java.io.File(found.first()).parent}"
-                        else "چند فایل مشابه پیدا کردم. مسیرها روی صفحه نمایش داده شدند.",
-                        TextToSpeech.QUEUE_FLUSH, null, "joyride_pdf_found")
+                    if (isVoiceResponseEnabled()) {
+                        textToSpeech?.speak(
+                            if (found.size == 1) "فایل پیدا شد. در پوشه ${java.io.File(found.first()).parent}"
+                            else "چند فایل مشابه پیدا کردم. مسیرها روی صفحه نمایش داده شدند.",
+                            TextToSpeech.QUEUE_FLUSH, null, "joyride_pdf_found")
+                    }
                     resultsContainer.removeAllViews()
                     resultsContainer.visibility = View.VISIBLE
                     found.forEach { path ->
@@ -1553,12 +1555,14 @@ class MainActivity : ComponentActivity() {
                 val visibleText = ScreenTextAccessibilityService.readActiveScreenText()
                 if (visibleText.isNullOrBlank()) false else {
                     resultLabel.text = visibleText
-                    textToSpeech?.speak(
-                        visibleText.take(1500),
-                        TextToSpeech.QUEUE_FLUSH,
-                        null,
-                        "freefall_screen_read"
-                    )
+                    if (isVoiceResponseEnabled()) {
+                        textToSpeech?.speak(
+                            visibleText.take(1500),
+                            TextToSpeech.QUEUE_FLUSH,
+                            null,
+                            "freefall_screen_read"
+                        )
+                    }
                     true
                 }
             }
@@ -2591,8 +2595,14 @@ class MainActivity : ComponentActivity() {
     private fun sayAndShow(message: String) {
         resultLabel.text = message
         val queueMode = if (executingPlannedCommands) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
-        textToSpeech?.speak(message, queueMode, null, "joyride_voice_prompt")
+        if (isVoiceResponseEnabled()) {
+            textToSpeech?.speak(message, queueMode, null, "joyride_voice_prompt")
+        }
     }
+
+    private fun isVoiceResponseEnabled(): Boolean =
+        getSharedPreferences("joyride_settings", Context.MODE_PRIVATE)
+            .getBoolean("voice_responses_enabled", true)
 
     private fun placeCall(number: String) {
         val callUri = Uri.fromParts("tel", number, null)
