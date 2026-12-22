@@ -74,6 +74,10 @@ class PersianIntentRecognizerTest {
             PersianCommandGuard.Decision.CONDITIONAL,
             PersianCommandGuard.evaluate("اگر اینترنت وصل شد به علی زنگ بزن")
         )
+        assertEquals(
+            PersianCommandGuard.Decision.CONDITIONAL,
+            PersianCommandGuard.evaluate("اگر اینترنت وصل شد لطفاً به علی زنگ بزن")
+        )
     }
 
     @Test
