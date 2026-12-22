@@ -59,6 +59,42 @@ class PersianIntentRecognizerTest {
         assertEquals("سلام دنیا", message.messageBody)
     }
 
+
+    @Test
+    fun keepsPoliteRequestsExecutableButBlocksRealConditions() {
+        assertEquals(
+            PersianCommandGuard.Decision.ALLOW,
+            PersianCommandGuard.evaluate("اگر میشه صدای گوشی رو زیاد کن")
+        )
+        assertEquals(
+            PersianCommandGuard.Decision.ALLOW,
+            PersianCommandGuard.evaluate("صدای گوشی رو زیاد کن لطفاً")
+        )
+        assertEquals(
+            PersianCommandGuard.Decision.CONDITIONAL,
+            PersianCommandGuard.evaluate("اگر اینترنت وصل شد به علی زنگ بزن")
+        )
+    }
+
+    @Test
+    fun detectsContradictoryDirectionsAndNegatedAppLaunch() {
+        assertEquals(
+            PersianCommandGuard.Decision.AMBIGUOUS,
+            PersianCommandGuard.evaluate("صدای گوشی رو زیاد و کم کن")
+        )
+        assertEquals(
+            PersianCommandGuard.Decision.NEGATED,
+            PersianCommandGuard.evaluate("برنامه پیامک رو باز نکن")
+        )
+    }
+
+    @Test
+    fun extractsCallContactFromSemanticFrame() {
+        val recognition = PersianIntentRecognizer.recognize("لطفاً به علی زنگ بزن")
+        assertEquals(PersianIntentRecognizer.Intent.CALL, recognition.intent)
+        assertEquals("علی", PersianIntentRecognizer.extractEntities("لطفاً به علی زنگ بزن").contactName)
+    }
+
     @Test
     fun plansOrderedSettingsSequence() {
         val plan = PersianCommandPlanner.create("صدای گوشی رو زیاد کن و بعد نور صفحه رو کم کن")
