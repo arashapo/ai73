@@ -102,7 +102,7 @@ class SettingsActivity : Activity() {
                 setTextColor(Color.rgb(205, 220, 239))
                 setPadding(dp(12), dp(8), dp(12), dp(12))
             }
-            page.addView(permissionStatus)
+            activeCard?.addView(permissionStatus)
             addAction("🎙", "دسترسی میکروفون", "فعال‌سازی مجوز شنیدن فرمان‌های صوتی") {
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     == PackageManager.PERMISSION_GRANTED) {
