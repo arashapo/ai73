@@ -2538,8 +2538,9 @@ class MainActivity : ComponentActivity() {
                 }
                 withContext(Dispatchers.Main) {
                     gemmaStatusLabel.text = "فایل دریافت شد؛ در حال بارگذاری Gemma 3 و اجرای تست…"
+                    gemmaConnectJob = null
+                    connectGemmaModel(target)
                 }
-                connectGemmaModel(target)
             } catch (error: Exception) {
                 target.delete()
                 withContext(Dispatchers.Main) {
