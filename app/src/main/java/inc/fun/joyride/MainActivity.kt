@@ -1723,41 +1723,39 @@ class MainActivity : ComponentActivity() {
 
     private fun isOpenAppCommand(text: String): Boolean {
         val value = normalizePersian(text)
-        // Do not execute a launch when the user explicitly rejects it.
         if (listOf(
                 "باز نکن", "بازش نکن", "اجرا نکن", "اجراش نکن",
-                "نرو تو", "وارد نشو", "بازش نکن لطفا", "باز نکن لطفا",
-                "نمیخوام باز کنی", "نمی خواهم باز کنی", "قصد ندارم باز کنم"
+                "نرو تو", "وارد نشو", "نمیخوام باز کنی", "نمی خواهم باز کنی"
             ).any { value.contains(it) }) return false
-
         if (messagingOpenCommandPhrases.any { value.contains(it) }) return true
 
         val hasOpenVerb = listOf(
-            "باز کن", "بازش کن", "بازش", "اجرا کن", "راه بنداز", "راه‌اندازی کن",
-            "بیار بالا", "بیارش بالا", "بیار برنامه", "بیاور بالا", "بالا بیار",
-            "ببر بالا", "فعال کن"
-        ).any { value.contains(it) } ||
-            listOf("برو تو ", "برو توی ", "برو داخل ", "وارد ", "برو به ").any { value.startsWith(it) }
-        val hasAppTarget = listOf(
-            "برنامه", "اپلیکیشن", "اپ ", "اس ام اس", "اس‌ام‌اس", "sms", "messaging",
-            "پیامک", "پیام ها", "پیامها", "پیام رسان", "پیامرسان", "messages", "پیام"
+            "باز کن", "بازش کن", "بازش", "اجرا کن", "اجراش کن",
+            "راه بنداز", "راه‌اندازی کن", "بیار بالا", "بیارش بالا",
+            "بیار جلو", "بیاور بالا", "بالا بیار", "ببر بالا",
+            "فعال کن", "برو تو", "برو توی", "برو داخل", "وارد شو",
+            "وارد برنامه", "برو به"
         ).any { value.contains(it) }
-        return hasOpenVerb && hasAppTarget
+        if (!hasOpenVerb) return false
+
+        // Any explicit app name is a valid target; do not limit this to SMS aliases.
+        val target = stripOpenKeywords(value)
+        return target.isNotBlank()
     }
 
     private fun handleOpenAppCommand(text: String): Boolean {
         if (!isOpenAppCommand(text)) return false
         val value = normalizePersian(text)
         val smsTarget = listOf(
-            "اس ام اس", "اس‌ام‌اس", "sms", "messaging", "messages", "پیامک",
-            "پیام ها", "پیامها", "پیام رسان", "پیامرسان", "برنامه پیام", "پیام"
+            "اس ام اس", "اس‌ام‌اس", "sms", "messaging", "messages",
+            "پیامک", "پیام ها", "پیام‌ها", "پیامها", "پیام رسان",
+            "پیامرسان", "برنامه پیام", "پیام"
         ).any { value.contains(it) }
         if (smsTarget) {
             openMessagingApp()
             return true
         }
         val target = stripOpenKeywords(value)
-            .replace("برنامه", "").replace("اپلیکیشن", "").replace("اپ ", "").trim()
         if (target.isBlank()) {
             sayAndShow("اسم برنامه‌ای که می‌خوای باز کنم رو بگو.")
             return true
@@ -1878,51 +1876,115 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stripOpenKeywords(text: String): String {
-        return text
-            .replace("باز کن", "")
-            .replace("بازش کن", "")
-            .replace("شروع کن", "")
-            .replace("اجرا کن", "")
-            .replace(Regex("(?<![\\p{L}\\p{N}])(را|رو|لطفا|لطفاً)(?![\\p{L}\\p{N}])"), " ")
+        val phrases = listOf(
+            "لطفاً", "لطفا", "خواهشا", "خواهش می کنم", "میشه", "می شه",
+            "می تونی", "میتونی", "برام", "برای من", "همین الان", "الان",
+            "برنامه", "اپلیکیشن", "اپ", "رو", "را", "رو هم", "رو برام",
+            "بازش کن", "باز کن", "بازش", "اجراش کن", "اجرا کن", "اجرا",
+            "راه بنداز", "راه‌اندازی کن", "راه اندازی کن", "بیار بالا",
+            "بیارش بالا", "بیار جلو", "بیاور بالا", "بالا بیار", "ببر بالا",
+            "فعال کن", "برو توی", "برو تو", "برو داخل", "وارد شو به",
+            "وارد شو", "وارد برنامه", "برو به", "بازش", "کن"
+        )
+        return removeWholePhrases(text, phrases)
             .replace(Regex("\\s+"), " ")
             .trim()
     }
 
     private fun openAppOrSettings(name: String) {
-        val packageManager = packageManager
-        // Try to find an installed app matching the name.
-        val intent = Intent(Intent.ACTION_MAIN, null)
-        intent.addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(intent, 0)
-        val match = apps.firstOrNull {
-            it.activityInfo?.loadLabel(packageManager)?.toString()?.lowercase()?.contains(name) == true
-        }
-        if (match != null) {
-            val launch = packageManager.getLaunchIntentForPackage(match.activityInfo.packageName)
-            if (launch != null) startActivity(launch)
+        val target = normalizePersian(name)
+            .replace(Regex("[^\\p{L}\\p{N} ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (target.isBlank()) {
+            sayAndShow("اسم برنامه رو واضح‌تر بگو.")
             return
         }
-        // Common settings targets.
-        when (name.replace(" ", "")) {
-            "تنظیمات", "setting", "settings", "ستینگ", "ستینگز" ->
-                startActivity(Intent(Settings.ACTION_SETTINGS))
-            "وایفای", "wifi", "wireless", "وايرلس" ->
-                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-            "بلوتوث", "bluetooth", "بلوتوت" ->
-                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-            "صدا", "صوت", "volume", "sound" ->
-                startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
-            "نمایشگر", "صفحه", "صفحنمایش", "display" ->
-                startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
-            "باتری", "battery" ->
-                startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
-            "برنامهها", "اپها", "apps" ->
-                startActivity(Intent(Settings.ACTION_APPLICATION_SETTINGS))
-            "شبکه", "اینترنت", "network", "mobiledata", "دادههمراه" ->
-                startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-            "سیمکارت", "sim" ->
-                startActivity(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS))
-            else -> performSearch(name)
+
+        // Common Persian/English names are mapped to the labels users see on Android.
+        val aliases = mapOf(
+            "دوربین" to listOf("camera"), "گالری" to listOf("gallery", "photos", "تصاویر"),
+            "عکس" to listOf("photos", "gallery"), "تلفن" to listOf("phone", "dialer"),
+            "تماس" to listOf("phone", "dialer"), "مخاطبین" to listOf("contacts"),
+            "دفترچه تلفن" to listOf("contacts"), "مرورگر" to listOf("browser", "chrome"),
+            "اینترنت" to listOf("browser", "chrome", "internet"), "کروم" to listOf("chrome"),
+            "ماشین حساب" to listOf("calculator"), "حسابگر" to listOf("calculator"),
+            "ساعت" to listOf("clock"), "تقویم" to listOf("calendar"),
+            "فایل ها" to listOf("files", "my files", "file manager"),
+            "مدیریت فایل" to listOf("files", "my files", "file manager"),
+            "دانلودها" to listOf("downloads"), "ضبط صدا" to listOf("voice recorder", "recorder"),
+            "رکوردر" to listOf("recorder"), "تنظیمات" to listOf("settings"),
+            "پلی استور" to listOf("play store"), "فروشگاه" to listOf("play store", "galaxy store"),
+            "یوتیوب" to listOf("youtube"), "واتساپ" to listOf("whatsapp"),
+            "تلگرام" to listOf("telegram"), "اینستاگرام" to listOf("instagram"),
+            "فیس بوک" to listOf("facebook"), "فیسبوک" to listOf("facebook"),
+            "نقشه" to listOf("maps"), "گوگل مپ" to listOf("maps"),
+            "جیمیل" to listOf("gmail"), "ایمیل" to listOf("gmail", "email"),
+            "موسیقی" to listOf("music"), "پخش موسیقی" to listOf("music"),
+            "فایل" to listOf("files", "my files", "file manager")
+        )
+        val searchTerms = (listOf(target) + aliases[target].orEmpty()).map { normalizePersian(it) }.distinct()
+
+        try {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val candidates = packageManager.queryIntentActivities(launcherIntent, 0)
+                .mapNotNull { info ->
+                    val activity = info.activityInfo ?: return@mapNotNull null
+                    val label = normalizePersian(activity.loadLabel(packageManager).toString())
+                    Triple(activity.packageName, label, activity.name)
+                }
+                .distinctBy { it.first }
+
+            fun score(label: String): Int {
+                val words = target.split(" ").filter { it.length > 1 }
+                var best = 0
+                for (term in searchTerms) {
+                    if (term.isBlank()) continue
+                    if (label == term) best = maxOf(best, 100)
+                    else if (label.contains(term) || term.contains(label)) best = maxOf(best, 85)
+                    else {
+                        val matched = words.count { label.contains(it) }
+                        if (words.isNotEmpty()) best = maxOf(best, (matched * 70) / words.size)
+                    }
+                }
+                return best
+            }
+
+            val ranked = candidates.map { Triple(it.first, it.second, score(it.second)) }
+                .filter { it.third >= 70 }
+                .sortedByDescending { it.third }
+            val best = ranked.firstOrNull()
+            if (best != null && (ranked.size == 1 || best.third > ranked[1].third)) {
+                val launch = packageManager.getLaunchIntentForPackage(best.first)
+                if (launch != null) {
+                    startActivity(launch)
+                    sayAndShow("برنامه ${best.second} رو باز کردم.")
+                    return
+                }
+            } else if (ranked.isNotEmpty()) {
+                sayAndShow("چند برنامه با این اسم پیدا کردم. اسم دقیق‌تر برنامه رو بگو.")
+                return
+            }
+
+            // Settings pages are opened through supported Android intents.
+            when (target.replace(" ", "")) {
+                "تنظیمات", "setting", "settings", "ستینگ", "ستینگز" -> startActivity(Intent(Settings.ACTION_SETTINGS))
+                "وایفای", "wifi", "wireless", "وايرلس" -> startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                "بلوتوث", "bluetooth", "بلوتوت" -> startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                "صدا", "صوت", "volume", "sound" -> startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+                "نمایشگر", "صفحه", "صفحنمایش", "display" -> startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                "باتری", "battery" -> startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+                "برنامهها", "اپها", "apps" -> startActivity(Intent(Settings.ACTION_APPLICATION_SETTINGS))
+                "شبکه", "اینترنت", "network", "mobiledata", "دادههمراه" -> startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                "سیمکارت", "sim" -> startActivity(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS))
+                else -> {
+                    sayAndShow("برنامه‌ای با نام «$name» بین برنامه‌های قابل اجرا پیدا نکردم. اسمش رو دقیق‌تر بگو.")
+                    return
+                }
+            }
+            sayAndShow("بخش درخواستی تنظیمات رو باز کردم.")
+        } catch (_: Exception) {
+            sayAndShow("نتونستم برنامه «$name» رو باز کنم.")
         }
     }
 
