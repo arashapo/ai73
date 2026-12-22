@@ -112,6 +112,18 @@ class SettingsActivity : Activity() {
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MICROPHONE)
                 }
             }
+            addAction("●", "مجوز نمایش گوی شناور", "اجازه نمایش گوی دستیار روی برنامه‌های دیگر") {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M &&
+                    !Settings.canDrawOverlays(this)) {
+                    startActivity(Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    ))
+                } else {
+                    runCatching { startService(Intent(this, FloatingBubbleService::class.java)) }
+                    Toast.makeText(this, "مجوز گوی فعال است.", Toast.LENGTH_SHORT).show()
+                }
+            }
             addAction("♿", "دسترسی‌پذیری اندروید", "فعال‌سازی کنترل صفحه، خواندن متن و کلیک روی عنصر مشخص‌شده") {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
