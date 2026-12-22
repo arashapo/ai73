@@ -978,7 +978,8 @@ class MainActivity : ComponentActivity() {
         when (intent) {
             IntentType.SEND_SMS -> prepareSmsCommand(normalized)
             IntentType.CALL_CONTACT -> {
-                val contactName = stripCallKeywords(normalized)
+                val entities = PersianIntentRecognizer.extractEntities(normalized)
+                val contactName = entities.contactName ?: stripCallKeywords(normalized)
                 if (contactName.isBlank()) {
                     resultLabel.text = "نام مخاطب را مشخص کنید."
                 } else {
