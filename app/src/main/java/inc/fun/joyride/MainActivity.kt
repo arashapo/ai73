@@ -988,10 +988,8 @@ class MainActivity : ComponentActivity() {
 
     private fun extractPhoneNumber(text: String): String? {
         val digits = normalizeSpokenDigits(text).filter { it in '0'..'9' }
-        // Iranian mobile numbers (09xxxxxxxxx) and international numbers.
-        val candidate = digits.windowed(10, 1).firstOrNull { it.startsWith("09") }
-            ?: if (digits.length in 10..15) digits else null
-        return candidate?.takeIf { it.length in 10..15 }
+        // Keep every digit exactly as spoken; never truncate a phone number.
+        return digits.takeIf { it.length in 10..15 && (it.startsWith("09") || it.startsWith("00") || it.startsWith("49") || it.startsWith("98")) }
     }
 
     private fun isDirectCallPhrase(text: String): Boolean {
