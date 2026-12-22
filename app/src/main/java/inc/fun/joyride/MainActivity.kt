@@ -1143,17 +1143,9 @@ class MainActivity : ComponentActivity() {
                 "پیامک بزن", "اس ام اس بزن", "پیام بزن").any { text.contains(it) }
 
     private fun normalizePersian(text: String): String {
-        val base = text
-            .trim()
-            .lowercase()
-            .replace("ـ", "")
-            .replace("ي", "ی")
-            .replace("ك", "ک")
-            .replace('ۀ', 'ه')
-            .replace('ة', 'ه')
-            .replace(Regex("[\\u200c\\u200f\\u202a-\\u202e]"), " ")
-            .replace(Regex("\\s+"), " ")
-        return PhoneVocabulary.normalizeCommand(base)
+        // First normalize natural spoken Persian, then apply the app's curated
+        // device vocabulary so every feature receives the same canonical text.
+        return PhoneVocabulary.normalizeCommand(PersianCommandEngine.normalize(text))
     }
 
     private fun isQuestionOrAmbiguous(text: String): Boolean {
