@@ -1937,8 +1937,7 @@ class MainActivity : ComponentActivity() {
             "پیامرسان", "برنامه پیام", "پیام"
         ).any { value.contains(it) }
         if (smsTarget) {
-            openMessagingApp()
-            return true
+            return openMessagingApp()
         }
         val appEntity = PersianIntentRecognizer.extractEntities(value).appName
         val target = appEntity ?: stripOpenKeywords(value)
@@ -1946,18 +1945,17 @@ class MainActivity : ComponentActivity() {
             sayAndShow("اسم برنامه‌ای که می‌خوای باز کنم رو بگو.")
             return true
         }
-        openAppOrSettings(target)
-        return true
+        return openAppOrSettings(target)
     }
 
-    private fun openMessagingApp() {
+    private fun openMessagingApp(): Boolean {
         try {
             val messagingIntent = Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_MESSAGING")
             messagingIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
                 startActivity(messagingIntent)
-                sayAndShow("برنامه پیامک رو باز کردم.")
-                return
+                sayAndShow("درخواست باز کردن برنامه پیامک به اندروید ارسال شد.")
+                return true
             } catch (_: android.content.ActivityNotFoundException) {
                 // Fall through to known messaging packages.
             }
@@ -1971,8 +1969,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
             sayAndShow("برنامه پیامک پیش‌فرض روی گوشی پیدا نشد.")
+            return false
         } catch (_: Exception) {
             sayAndShow("نتونستم برنامه پیامک رو باز کنم.")
+            return false
         }
     }
 
@@ -2093,14 +2093,14 @@ class MainActivity : ComponentActivity() {
             .trim()
     }
 
-    private fun openAppOrSettings(name: String) {
+    private fun openAppOrSettings(name: String): Boolean {
         val target = normalizePersian(name)
             .replace(Regex("[^\\p{L}\\p{N} ]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
         if (target.isBlank()) {
             sayAndShow("اسم برنامه رو واضح‌تر بگو.")
-            return
+            return false
         }
 
         // Common Persian/English names are mapped to the labels users see on Android.
@@ -2160,12 +2160,12 @@ class MainActivity : ComponentActivity() {
                 val launch = packageManager.getLaunchIntentForPackage(best.first)
                 if (launch != null) {
                     startActivity(launch)
-                    sayAndShow("برنامه ${best.second} رو باز کردم.")
-                    return
+                    sayAndShow("درخواست باز کردن برنامه ${best.second} به اندروید ارسال شد.")
+                    return true
                 }
             } else if (ranked.isNotEmpty()) {
                 sayAndShow("چند برنامه با این اسم پیدا کردم. اسم دقیق‌تر برنامه رو بگو.")
-                return
+                return false
             }
 
             // Settings pages are opened through supported Android intents.
@@ -2181,12 +2181,14 @@ class MainActivity : ComponentActivity() {
                 "سیمکارت", "sim" -> startActivity(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS))
                 else -> {
                     sayAndShow("برنامه‌ای با نام «$name» بین برنامه‌های قابل اجرا پیدا نکردم. اسمش رو دقیق‌تر بگو.")
-                    return
+                    return false
                 }
             }
-            sayAndShow("بخش درخواستی تنظیمات رو باز کردم.")
+            sayAndShow("درخواست باز کردن بخش تنظیمات به اندروید ارسال شد.")
+            return true
         } catch (_: Exception) {
             sayAndShow("نتونستم برنامه «$name» رو باز کنم.")
+            return false
         }
     }
 
