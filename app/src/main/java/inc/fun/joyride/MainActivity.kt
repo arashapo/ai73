@@ -1149,22 +1149,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isQuestionOrAmbiguous(text: String): Boolean {
-        // Question markers.
-        val questionWords = listOf("آیا", "چرا", "چگونه", "چگونه", "چیز", "کدام", "کجا", "کی", "چه", "چطوری", "چگونه می‌توانم", "چطور")
-        val questionMarks = listOf("؟", "?", "چطور می‌توانم", "چطوری می‌توانم")
+        // Do not mistake action requests such as «چه آهنگی پخش کن» for questions.
+        val actionMarkers = listOf(
+            "باز کن", "تماس بگیر", "زنگ بزن", "پیامک", "پیام بده",
+            "بفرست", "پخش کن", "زیاد کن", "کم کن", "خاموش کن",
+            "روشن کن", "جستجو کن", "سرچ کن", "اجرا کن", "ببر بالا",
+            "بی صدا کن"
+        )
+        val containsAction = actionMarkers.any { text.contains(it) }
+        if ((text.endsWith("؟") || text.endsWith("?")) && !containsAction) return true
 
-        if (questionWords.any { text.contains(it) }) return true
-        if (questionMarks.any { text.contains(it) }) return true
-
-        // Too short or too vague to act on safely.
+        val questionStarts = listOf(
+            "آیا ", "چرا ", "چگونه ", "چطور ", "چطوری ",
+            "کجا ", "کی ", "چی ", "چه کسی ", "چه چیزی "
+        )
+        if (!containsAction && questionStarts.any { text.startsWith(it) }) return true
         if (text.length < 3) return true
 
-        // Ambiguous: contains both contradictory actions without clear target.
+        // Contradictory volume directions need clarification.
         val hasUp = text.contains("زیاد") || text.contains("بالا")
         val hasDown = text.contains("کم") || text.contains("پایین")
-        if (hasUp && hasDown) return true
-
-        return false
+        return hasUp && hasDown
     }
 
     private fun classifyIntent(text: String): IntentType {
