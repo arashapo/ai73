@@ -18,6 +18,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.telephony.SmsManager
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity() {
     private var pendingContactChoices: List<Pair<String, String>> = emptyList()
     private var awaitingContactChoice = false
     private var pendingNumberConfirmation: String? = null
+    private var pendingSmsConfirmation: SmsDraft? = null
     private var voiceFollowUpRetries = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var textToSpeech: TextToSpeech? = null
@@ -618,12 +620,21 @@ class MainActivity : ComponentActivity() {
 
     private fun handlePersianCommand(text: String) {
         val normalized = normalizePersian(text)
+        if (pendingSmsConfirmation != null) {
+            handleSmsConfirmation(normalized)
+            return
+        }
         if (pendingNumberConfirmation != null) {
             handleDirectNumberConfirmation(normalized)
             return
         }
         if (awaitingContactChoice) {
             handleContactChoice(normalized)
+            return
+        }
+
+        if (isSmsCommand(normalized)) {
+            prepareSmsCommand(normalized)
             return
         }
 
@@ -646,6 +657,7 @@ class MainActivity : ComponentActivity() {
         val intent = classifyIntent(normalized)
 
         when (intent) {
+            IntentType.SEND_SMS -> prepareSmsCommand(normalized)
             IntentType.CALL_CONTACT -> {
                 val contactName = stripCallKeywords(normalized)
                 if (contactName.isBlank()) {
@@ -682,10 +694,148 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun prepareSmsCommand(text: String) {
+        val normalized = normalizePersian(text)
+        val messageMarkers = listOf(" بگو ", " که ", " متن پیام ", " متن اس ام اس ", " متن ", " بنویس ")
+        var splitAt = -1
+        var markerLength = 0
+        messageMarkers.forEach { marker ->
+            val at = normalized.indexOf(marker)
+            if (at >= 0 && (splitAt < 0 || at < splitAt)) {
+                splitAt = at
+                markerLength = marker.length
+            }
+        }
+        if (splitAt < 0) {
+            sayAndShow("متن پیامت چیه؟ بعد از گفتن متن، گیرنده را هم تأیید می‌کنم.")
+            return
+        }
+        val recipientText = normalized.substring(0, splitAt)
+        val body = normalized.substring(splitAt + markerLength).trim()
+        if (body.isBlank()) {
+            sayAndShow("متن پیام خالیه. لطفاً متن پیامک رو بگو.")
+            return
+        }
+        val recipient = stripSmsKeywords(recipientText)
+        if (recipient.isBlank()) {
+            sayAndShow("پیامک رو برای چه کسی بفرستم؟ نام مخاطب یا شماره رو بگو.")
+            return
+        }
+        val number = extractPhoneNumber(recipient)
+        if (number != null) {
+            requestSmsPermissionAndConfirm(SmsDraft(recipient, number, body))
+            return
+        }
+        resolveSmsContact(recipient, body)
+    }
+
+    private fun stripSmsKeywords(value: String): String {
+        var target = value
+        smsCommandPhrases.sortedByDescending { it.length }.forEach { phrase ->
+            target = target.replace(phrase, " ")
+        }
+        listOf("لطفاً", "لطفا", "همین", "الان", "دیگه", "برام", "برای من",
+            "به", "برای", "با", "یه", "یک", "رو", "را", "بفرست", "بده", "ارسال", "کن").forEach {
+            target = target.replace(it, " ")
+        }
+        return target.replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun resolveSmsContact(name: String, body: String) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            pendingSmsContactName = name
+            pendingSmsBody = body
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), 1004)
+            return
+        }
+        val matches = linkedMapOf<Long, Pair<String, String>>()
+        val wanted = contactSearchKeys(name)
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE LOCALIZED ASC")?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+            val nameCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (cursor.moveToNext()) {
+                val display = cursor.getString(nameCol) ?: continue
+                val phone = cursor.getString(numberCol)?.trim().orEmpty()
+                if (phone.isBlank()) continue
+                val keys = contactSearchKeys(display)
+                val matched = keys.any { key -> wanted.any { w ->
+                    key == w || (w.length >= 2 && key.length >= 2 && (key.contains(w) || w.contains(key)))
+                } }
+                if (matched) matches.putIfAbsent(cursor.getLong(idCol), display to phone)
+            }
+        }
+        when (matches.size) {
+            0 -> sayAndShow("مخاطبی با نام $name پیدا نکردم. شماره رو مستقیم بگو.")
+            1 -> {
+                val found = matches.values.first()
+                requestSmsPermissionAndConfirm(SmsDraft(found.first, found.second, body))
+            }
+            else -> sayAndShow("چند مخاطب با نام $name پیدا کردم. لطفاً شماره کامل گیرنده رو بگو تا اشتباهی پیام ارسال نشه.")
+        }
+    }
+
+    private var pendingSmsContactName: String? = null
+    private var pendingSmsBody: String? = null
+
+    private fun requestSmsPermissionAndConfirm(draft: SmsDraft) {
+        pendingSmsConfirmation = draft
+        val spokenNumber = draft.number.toCharArray().joinToString(" ")
+        sayAndShow("می‌خواهم این پیام را برای ${draft.recipientLabel} به شماره $spokenNumber بفرستم: ${draft.body}. تأیید می‌کنی؟ بگو بله یا نه.")
+        mainHandler.postDelayed({ startListening() }, 5000)
+    }
+
+    private fun handleSmsConfirmation(answer: String) {
+        val no = listOf("نه", "نخیر", "لغو", "بیخیال", "بی خیال", "صبر کن", "فعلا نه", "فعلاً نه")
+        val yes = listOf("بله", "آره", "اره", "باشه", "اوکی", "تأیید", "تایید", "حتما", "حتماً", "ارسال کن", "بفرست")
+        when {
+            no.any { answer == it || answer.startsWith("$it ") } -> {
+                pendingSmsConfirmation = null
+                sayAndShow("ارسال پیامک لغو شد.")
+            }
+            yes.any { answer == it || answer.startsWith("$it ") } -> {
+                val draft = pendingSmsConfirmation ?: return
+                pendingSmsConfirmation = null
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+                    pendingSmsConfirmation = draft
+                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), 1003)
+                } else sendSmsNow(draft)
+            }
+            else -> {
+                sayAndShow("متوجه نشدم. برای ارسال بگو بله؛ برای لغو بگو نه.")
+                mainHandler.postDelayed({ startListening() }, 2200)
+            }
+        }
+    }
+
+    private fun sendSmsNow(draft: SmsDraft) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            pendingSmsConfirmation = draft
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), 1003)
+            return
+        }
+        try {
+            val smsManager = if (Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java) else SmsManager.getDefault()
+            val parts = smsManager.divideMessage(draft.body)
+            if (parts.size > 1) smsManager.sendMultipartTextMessage(draft.number, null, parts, null, null)
+            else smsManager.sendTextMessage(draft.number, null, draft.body, null, null)
+            sayAndShow("درخواست ارسال پیامک به ${draft.recipientLabel} ثبت شد.")
+        } catch (e: Exception) {
+            sayAndShow("ارسال پیامک انجام نشد: ${e.message ?: "خطای نامشخص"}")
+        }
+    }
+
     // ---------- Persian intent classification ----------
 
     private enum class IntentType {
         CALL_CONTACT,
+        SEND_SMS,
         MUSIC_SEARCH,
         WEB_SEARCH,
         OPEN_APP_OR_SETTINGS,
@@ -800,6 +950,111 @@ class MainActivity : ComponentActivity() {
     )
 
     private fun isCallCommand(text: String): Boolean = callCommandPhrases.any { text.contains(it) }
+    private val smsCommandPhrases = listOf(
+        "اس ام اس بده",
+        "اس‌ام‌اس بده",
+        "اس ام اس بفرست",
+        "اس‌ام‌اس بفرست",
+        "پیامک بده",
+        "پیامک بفرست",
+        "پیامک ارسال کن",
+        "اس ام اس ارسال کن",
+        "یه اس ام اس بده",
+        "یک اس ام اس بده",
+        "یه اس ام اس بفرست",
+        "یک اس ام اس بفرست",
+        "یه پیامک بده",
+        "یک پیامک بده",
+        "یه پیامک بفرست",
+        "یک پیامک بفرست",
+        "بهش پیامک بده",
+        "بهش پیامک بفرست",
+        "بهش اس ام اس بده",
+        "بهش اس ام اس بفرست",
+        "براش پیامک بفرست",
+        "براش پیامک بده",
+        "براش اس ام اس بفرست",
+        "براش اس ام اس بده",
+        "به این شماره پیامک بده",
+        "به این شماره پیامک بفرست",
+        "به این شماره اس ام اس بده",
+        "به این شماره اس ام اس بفرست",
+        "به شماره پیامک بده",
+        "به شماره پیامک بفرست",
+        "به شماره اس ام اس بده",
+        "به شماره اس ام اس بفرست",
+        "برای علی پیامک بفرست",
+        "برای علی پیامک بده",
+        "یه پیام براش بفرست",
+        "یک پیام براش بفرست",
+        "یه پیام بهش بده",
+        "یک پیام بهش بده",
+        "بهش پیام بده",
+        "بهش پیام بفرست",
+        "پیام بده به",
+        "پیام بفرست به",
+        "یه پیام بفرست به",
+        "یک پیام بفرست به",
+        "یه پیام بده به",
+        "یک پیام بده به",
+        "براش یه پیام بفرست",
+        "براش یک پیام بفرست",
+        "براش یه پیام بده",
+        "براش یک پیام بده",
+        "بهش یه اس ام اس بزن",
+        "بهش یک اس ام اس بزن",
+        "یه اس ام اس براش بزن",
+        "یک اس ام اس براش بزن",
+        "یه پیامک براش بزن",
+        "یک پیامک براش بزن",
+        "پیامک کن به",
+        "اس ام اس کن به",
+        "بهش پیامک کن",
+        "بهش اس ام اس کن",
+        "میشه پیامک بفرستی",
+        "میشه اس ام اس بفرستی",
+        "میشه بهش پیام بدی",
+        "میشه براش پیام بفرستی",
+        "میتونی پیامک بدی",
+        "می تونی پیامک بدی",
+        "میتونی اس ام اس بدی",
+        "می تونی اس ام اس بدی",
+        "لطفا پیامک بفرست",
+        "لطفاً پیامک بفرست",
+        "لطفا اس ام اس بفرست",
+        "لطفاً اس ام اس بفرست",
+        "لطفا بهش پیام بده",
+        "لطفاً بهش پیام بده",
+        "برام پیامک بفرست",
+        "برای من پیامک بفرست",
+        "برام اس ام اس بفرست",
+        "برای من اس ام اس بفرست",
+        "برام پیام بده",
+        "برای من پیام بده",
+        "الان پیامک بفرست",
+        "همین الان پیامک بفرست",
+        "الان اس ام اس بده",
+        "همین الان اس ام اس بده",
+        "الان بهش پیام بده",
+        "همین الان بهش پیام بده",
+        "یه متن براش بفرست",
+        "یک متن براش بفرست",
+        "متن پیامک رو بفرست",
+        "متن اس ام اس رو بفرست",
+        "پیام متنی ارسال کن",
+        "پیام متنی بفرست",
+        "بهش پیامک بزن",
+        "بهش اس ام اس بزن",
+        "پیامک رو بفرست",
+        "اس ام اس رو بفرست",
+        "پیام رو براش بفرست",
+        "پیام را براش بفرست",
+        "یه پیامک ارسال کن",
+        "یک پیامک ارسال کن"
+    )
+
+    private fun isSmsCommand(text: String): Boolean = smsCommandPhrases.any { text.contains(it) }
+
     private fun normalizePersian(text: String): String {
         return text
             .trim()
@@ -832,6 +1087,7 @@ class MainActivity : ComponentActivity() {
 
     private fun classifyIntent(text: String): IntentType {
         // Calls must be detected before generic search or app-opening commands.
+        if (isSmsCommand(text)) return IntentType.SEND_SMS
         if (isCallCommand(text)) {
             return IntentType.CALL_CONTACT
         }
@@ -992,6 +1248,23 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 1001 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             startListening()
+        } else if (requestCode == 1003) {
+            val draft = pendingSmsConfirmation
+            if (draft != null && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                pendingSmsConfirmation = null
+                sendSmsNow(draft)
+            } else if (draft != null) {
+                pendingSmsConfirmation = null
+                sayAndShow("بدون اجازه ارسال پیامک، نمی‌توانم پیام را بفرستم.")
+            }
+        } else if (requestCode == 1004) {
+            val name = pendingSmsContactName
+            val body = pendingSmsBody
+            pendingSmsContactName = null
+            pendingSmsBody = null
+            if (name != null && body != null && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                resolveSmsContact(name, body)
+            } else if (name != null) sayAndShow("برای پیدا کردن مخاطب، اجازه دسترسی به مخاطبین لازم است.")
         } else if (requestCode == 1002) {
             val name = pendingCallName
             pendingCallName = null
@@ -1199,6 +1472,7 @@ class MainActivity : ComponentActivity() {
     }
 
     data class SearchResult(val title: String, val url: String)
+    data class SmsDraft(val recipientLabel: String, val number: String, val body: String)
 }
 
 // ---------- ViewModel (placeholder for future state) ----------
