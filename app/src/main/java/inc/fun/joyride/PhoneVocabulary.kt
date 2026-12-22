@@ -386,7 +386,6 @@ internal object PhoneVocabulary {
         "دکمه های صدا" to "دکمه صدا",
         "لرزش گوشی" to "ویبره",
         "ویبره موبایل" to "ویبره",
-        "ویبره رو روشن کن" to "باز کن صدا",
         "مزاحم نشو" to "حالت مزاحم نشوید",
         "دی ان دی" to "حالت مزاحم نشوید",
         "د ن دی" to "حالت مزاحم نشوید",
@@ -465,11 +464,12 @@ internal object PhoneVocabulary {
             )
         )
         val result = mutableListOf<Pair<String, String>>()
-        for (family in actions) {
-            for ((spoken, canonical) in family) {
-                for (opening in openings) {
-                    for (closing in closings) {
-                        if (opening.isEmpty() && closing.isEmpty()) continue
+        // Round-robin families so the 1000-entry ceiling covers every intent.
+        for (opening in openings) {
+            for (closing in closings) {
+                if (opening.isEmpty() && closing.isEmpty()) continue
+                for (family in actions) {
+                    for ((spoken, canonical) in family) {
                         result += (opening + spoken + closing) to canonical
                     }
                 }
