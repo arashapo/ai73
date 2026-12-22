@@ -1470,7 +1470,10 @@ class MainActivity : ComponentActivity() {
                 sayAndShow("فرمان واضح نیست؛ لطفاً دقیق‌تر بگو.")
                 return true
             }
-            FreefallCommandGrammar.Safety.REQUIRE_CONFIRMATION -> return false
+            FreefallCommandGrammar.Safety.REQUIRE_CONFIRMATION -> {
+                sayAndShow("این فرمان ممکنه اقدام حساسی انجام بده؛ اجرای خودکارش از طریق کنترل صفحه مجاز نیست.")
+                return true
+            }
             FreefallCommandGrammar.Safety.ALLOW -> Unit
         }
 
