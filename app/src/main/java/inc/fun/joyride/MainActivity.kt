@@ -50,6 +50,38 @@ import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
+    private var overlayPermissionRequested = false
+    private var floatingBubbleStarted = false
+
+    override fun onResume() {
+        super.onResume()
+        ensureFloatingBubble()
+    }
+
+    private fun ensureFloatingBubble() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            if (!overlayPermissionRequested) {
+                overlayPermissionRequested = true
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                runCatching { startActivity(intent) }.onFailure {
+                    Toast.makeText(this, "برای نمایش گوی، مجوز نمایش روی برنامه‌های دیگر را فعال کن.", Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
+        if (!floatingBubbleStarted) {
+            runCatching {
+                startService(Intent(this, FloatingBubbleService::class.java))
+                floatingBubbleStarted = true
+            }.onFailure {
+                Toast.makeText(this, "شروع گوی شناور ممکن نشد.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private lateinit var root: FrameLayout
     private lateinit var searchInput: EditText
     private lateinit var searchButton: Button
@@ -132,8 +164,25 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(7, 14, 29), Color.rgb(13, 27, 48), Color.rgb(8, 17, 32))
+            )
         }
+        val contentColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(28))
+        }
+        val pageScroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(contentColumn, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        root.addView(pageScroll, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
 
         val appTitle = TextView(this).apply {
             text = getString(R.string.app_name)
@@ -283,15 +332,44 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { openGemmaModelPicker() }
         }
 
-        root.addView(appTitle)
-        root.addView(gemmaStatusLabel)
-        root.addView(gemmaSelectButton)
-        root.addView(searchInput)
-        root.addView(buttonRow)
-        root.addView(resultLabel)
-        root.addView(loadingText)
-        root.addView(resultsContainer)
-        root.addView(webView)
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(18))
+        }
+        appTitle.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        appTitle.setPadding(0, dp(8), dp(8), dp(8))
+        appTitle.textSize = 25f
+        headerRow.addView(appTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val settingsButton = Button(this).apply {
+            text = "⚙ تنظیمات"
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = glassSurface()
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }
+        headerRow.addView(settingsButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)
+        ))
+        contentColumn.addView(headerRow)
+        listOf(gemmaStatusLabel, gemmaSelectButton, searchInput, buttonRow, resultLabel,
+            loadingText, resultsContainer).forEach { view ->
+            if (view === gemmaStatusLabel || view === gemmaSelectButton || view === searchInput ||
+                view === buttonRow || view === resultLabel || view === resultsContainer) {
+                view.background = glassSurface()
+            }
+            val params = view.layoutParams
+            if (params is ViewGroup.MarginLayoutParams) {
+                params.topMargin = maxOf(params.topMargin, dp(8))
+                view.layoutParams = params
+            }
+            contentColumn.addView(view)
+        }
+        root.addView(webView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
         root.addView(cursorView)
 
         // Messenger typing panel (hidden by default).
@@ -327,11 +405,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        root.addView(messengerInput)
-        root.addView(messengerSendButton)
+        contentColumn.addView(messengerInput)
+        contentColumn.addView(messengerSendButton)
 
         setContentView(root)
         restoreGemmaModelOnStartup()
+        if (intent.getBooleanExtra(SettingsActivity.EXTRA_OPEN_GEMMA_TEST, false)) {
+            mainHandler.post { openGemmaModelPicker() }
+        }
 
         // Start the offline wake-word foreground service after microphone permission.
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -633,6 +714,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra(SettingsActivity.EXTRA_OPEN_GEMMA_TEST, false)) {
+            mainHandler.post { openGemmaModelPicker() }
+        }
         intent.getStringExtra(WakeWordService.EXTRA_COMMAND)?.let { command ->
             pauseWakeWordService()
             searchInput.setText(command)
@@ -1298,10 +1382,12 @@ class MainActivity : ComponentActivity() {
                     val message = if (found.size == 1) "فایل پیدا شد. مسیرش: ${found.first()}"
                         else "چند فایل مشابه پیدا کردم:\\n" + found.mapIndexed { index, path -> "${index + 1}. $path" }.joinToString("\n")
                     resultLabel.text = message
-                    textToSpeech?.speak(
-                        if (found.size == 1) "فایل پیدا شد. در پوشه ${java.io.File(found.first()).parent}"
-                        else "چند فایل مشابه پیدا کردم. مسیرها روی صفحه نمایش داده شدند.",
-                        TextToSpeech.QUEUE_FLUSH, null, "joyride_pdf_found")
+                    if (isVoiceResponseEnabled()) {
+                        textToSpeech?.speak(
+                            if (found.size == 1) "فایل پیدا شد. در پوشه ${java.io.File(found.first()).parent}"
+                            else "چند فایل مشابه پیدا کردم. مسیرها روی صفحه نمایش داده شدند.",
+                            TextToSpeech.QUEUE_FLUSH, null, "joyride_pdf_found")
+                    }
                     resultsContainer.removeAllViews()
                     resultsContainer.visibility = View.VISIBLE
                     found.forEach { path ->
@@ -1501,12 +1587,14 @@ class MainActivity : ComponentActivity() {
                 val visibleText = ScreenTextAccessibilityService.readActiveScreenText()
                 if (visibleText.isNullOrBlank()) false else {
                     resultLabel.text = visibleText
-                    textToSpeech?.speak(
-                        visibleText.take(1500),
-                        TextToSpeech.QUEUE_FLUSH,
-                        null,
-                        "freefall_screen_read"
-                    )
+                    if (isVoiceResponseEnabled()) {
+                        textToSpeech?.speak(
+                            visibleText.take(1500),
+                            TextToSpeech.QUEUE_FLUSH,
+                            null,
+                            "freefall_screen_read"
+                        )
+                    }
                     true
                 }
             }
@@ -2539,8 +2627,14 @@ class MainActivity : ComponentActivity() {
     private fun sayAndShow(message: String) {
         resultLabel.text = message
         val queueMode = if (executingPlannedCommands) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
-        textToSpeech?.speak(message, queueMode, null, "joyride_voice_prompt")
+        if (isVoiceResponseEnabled()) {
+            textToSpeech?.speak(message, queueMode, null, "joyride_voice_prompt")
+        }
     }
+
+    private fun isVoiceResponseEnabled(): Boolean =
+        getSharedPreferences("joyride_settings", Context.MODE_PRIVATE)
+            .getBoolean("voice_responses_enabled", true)
 
     private fun placeCall(number: String) {
         val callUri = Uri.fromParts("tel", number, null)
@@ -2672,6 +2766,12 @@ class MainActivity : ComponentActivity() {
         textToSpeech?.shutdown()
         textToSpeech = null
         mainHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun glassSurface(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.argb(34, 220, 235, 255))
+        cornerRadius = dp(20).toFloat()
+        setStroke(dp(1), Color.argb(55, 190, 220, 255))
     }
 
     private fun dp(px: Int): Int = (resources.displayMetrics.density * px).roundToInt()
