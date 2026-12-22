@@ -205,8 +205,7 @@ internal object PersianCommandGuard {
         // It may appear before or after the requested action.
         val politeConditional = listOf(
             "اگه میشه", "اگه می شه", "اگر میشه", "اگر می شه",
-            "اگر ممکنه", "اگه ممکنه", "اگر امکانش هست", "اگه امکانش هست",
-            "لطفا", "لطفاً", "خواهشا", "خواهش می کنم"
+            "اگر ممکنه", "اگه ممکنه", "اگر امکانش هست", "اگه امکانش هست"
         ).any(text::contains)
         val hasCondition = listOf("اگر ", "اگه ", "به شرطی که ", "در صورتی که ", "مگر اینکه ")
             .any(text::contains)
