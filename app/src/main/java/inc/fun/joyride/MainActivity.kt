@@ -2400,7 +2400,8 @@ class MainActivity : ComponentActivity() {
 
     private fun sayAndShow(message: String) {
         resultLabel.text = message
-        textToSpeech?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "joyride_voice_prompt")
+        val queueMode = if (executingPlannedCommands) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
+        textToSpeech?.speak(message, queueMode, null, "joyride_voice_prompt")
     }
 
     private fun placeCall(number: String) {
