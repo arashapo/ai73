@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
+    private var pendingTorchState: Boolean? = null
     private var cursorSize = 0
     private var pendingCallName: String? = null
     private var pendingContactChoices: List<Pair<String, String>> = emptyList()
@@ -919,16 +920,12 @@ class MainActivity : ComponentActivity() {
         return try {
             when {
                 isTorch -> {
-                    val cameraManager = getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
-                    val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
-                        cameraManager.getCameraCharacteristics(id)
-                            .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-                    }
-                    if (cameraId == null) {
-                        sayAndShow("چراغ قوه در این گوشی در دسترس نیست.")
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                        pendingTorchState = turnOn
+                        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 1005)
+                        sayAndShow("برای کنترل چراغ قوه، اجازه دوربین لازم است.")
                     } else {
-                        cameraManager.setTorchMode(cameraId, turnOn)
-                        sayAndShow(if (turnOn) "چراغ قوه روشن شد." else "چراغ قوه خاموش شد.")
+                        setFlashlight(turnOn)
                     }
                 }
                 isBrightness -> {
@@ -975,6 +972,23 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             sayAndShow("باز کردن کنترل این قابلیت ممکن نشد.")
             true
+        }
+    }
+
+    private fun setFlashlight(enabled: Boolean) {
+        try {
+            val cameraManager = getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+            val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                cameraManager.getCameraCharacteristics(id)
+                    .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+            if (cameraId == null) sayAndShow("چراغ قوه در این گوشی در دسترس نیست.")
+            else {
+                cameraManager.setTorchMode(cameraId, enabled)
+                sayAndShow(if (enabled) "چراغ قوه روشن شد." else "چراغ قوه خاموش شد.")
+            }
+        } catch (_: Exception) {
+            sayAndShow("کنترل چراغ قوه ممکن نشد.")
         }
     }
 
@@ -1582,6 +1596,14 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 1001 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             startWakeWordService()
+        } else if (requestCode == 1005) {
+            val desiredState = pendingTorchState
+            pendingTorchState = null
+            if (desiredState != null && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                setFlashlight(desiredState)
+            } else if (desiredState != null) {
+                sayAndShow("بدون اجازه دوربین، امکان کنترل چراغ قوه وجود ندارد.")
+            }
         } else if (requestCode == 1003) {
             val draft = pendingSmsConfirmation
             if (draft != null && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
