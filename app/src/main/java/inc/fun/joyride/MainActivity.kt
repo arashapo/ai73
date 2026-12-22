@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private var awaitingContactChoice = false
     private var pendingNumberConfirmation: String? = null
     private var pendingSmsConfirmation: SmsDraft? = null
+    private var smsConfirmationRetries = 0
     private var voiceFollowUpRetries = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var textToSpeech: TextToSpeech? = null
@@ -552,6 +553,9 @@ class MainActivity : ComponentActivity() {
                 if (awaitingContactChoice && voiceFollowUpRetries < 3) {
                     voiceFollowUpRetries++
                     mainHandler.postDelayed({ startListening() }, 650)
+                } else if (pendingSmsConfirmation != null && smsConfirmationRetries < 3) {
+                    smsConfirmationRetries++
+                    mainHandler.postDelayed({ startListening() }, 900)
                 }
             }
             override fun onResults(results: Bundle?) {
@@ -786,6 +790,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestSmsPermissionAndConfirm(draft: SmsDraft) {
         pendingSmsConfirmation = draft
+        smsConfirmationRetries = 0
         val spokenNumber = draft.number.toCharArray().joinToString(" ")
         sayAndShow("می‌خواهم این پیام را برای ${draft.recipientLabel} به شماره $spokenNumber بفرستم: ${draft.body}. تأیید می‌کنی؟ بگو بله یا نه.")
         mainHandler.postDelayed({ startListening() }, 5000)
@@ -797,11 +802,13 @@ class MainActivity : ComponentActivity() {
         when {
             no.any { answer == it || answer.startsWith("$it ") } -> {
                 pendingSmsConfirmation = null
+                smsConfirmationRetries = 0
                 sayAndShow("ارسال پیامک لغو شد.")
             }
             yes.any { answer == it || answer.startsWith("$it ") } -> {
                 val draft = pendingSmsConfirmation ?: return
                 pendingSmsConfirmation = null
+                smsConfirmationRetries = 0
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
                     pendingSmsConfirmation = draft
                     ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), 1003)
