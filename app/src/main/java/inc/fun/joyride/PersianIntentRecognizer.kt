@@ -52,7 +52,7 @@ internal object PersianIntentRecognizer {
         val action = actionPhrases.sortedByDescending { it.length }.firstOrNull { text.contains(it) }.orEmpty()
         var target = text
         if (action.isNotBlank()) {
-            target = Regex("(?<![\\\\p{L}\\\\p{N}])" + Regex.escape(action) + "(?![\\\\p{L}\\\\p{N}])").replace(target, " ")
+            target = Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(action) + "(?![\\p{L}\\p{N}])").replace(target, " ")
         }
         target = target
             .replace(Regex("^(?:لطفا |لطفاً |خواهشا |میشه |می شه |می تونی |میتونی )"), "")
