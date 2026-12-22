@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private var pendingSmsRecipient: String? = null
     private var smsConfirmationRetries = 0
     private var voiceFollowUpRetries = 0
+    private var executingPlannedCommands = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var textToSpeech: TextToSpeech? = null
 
@@ -855,6 +856,46 @@ class MainActivity : ComponentActivity() {
                 return
             }
             PersianCommandGuard.Decision.ALLOW -> Unit
+        }
+
+        // Stage 5: execute a validated sequence of low-risk settings steps in order.
+        // Cross-app, call and SMS sequences are deliberately not auto-chained because
+        // they require Android foreground transitions or explicit user confirmation.
+        if (!executingPlannedCommands) {
+            val plan = PersianCommandPlanner.create(text)
+            if (plan != null) {
+                val needsBrightness = plan.steps.any {
+                    it.intent == PersianIntentRecognizer.Intent.BRIGHTNESS_UP ||
+                    it.intent == PersianIntentRecognizer.Intent.BRIGHTNESS_DOWN
+                }
+                if (needsBrightness && !Settings.System.canWrite(this)) {
+                    sayAndShow("برای اجرای مرحله روشنایی، اول اجازه تنظیم نور صفحه رو فعال کن.")
+                    startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+                    return
+                }
+                executingPlannedCommands = true
+                try {
+                    for (step in plan.steps) {
+                        when (step.intent) {
+                            PersianIntentRecognizer.Intent.VOLUME_UP -> increaseVolume()
+                            PersianIntentRecognizer.Intent.VOLUME_DOWN -> decreaseVolume()
+                            PersianIntentRecognizer.Intent.VOLUME_MUTE -> muteVolume()
+                            PersianIntentRecognizer.Intent.BRIGHTNESS_UP,
+                            PersianIntentRecognizer.Intent.BRIGHTNESS_DOWN -> {
+                                if (!handleSystemControlCommand(normalizePersian(step.text))) {
+                                    sayAndShow("مرحله ${step.index} اجرا نشد؛ ادامه برنامه متوقف شد.")
+                                    return
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                    sayAndShow("هر ${plan.steps.size} مرحله به ترتیب اجرا شد و نتیجه تنظیمات بررسی شد.")
+                } finally {
+                    executingPlannedCommands = false
+                }
+                return
+            }
         }
 
         // Resolve explicit app-opening requests before SMS sending. Mentioning
