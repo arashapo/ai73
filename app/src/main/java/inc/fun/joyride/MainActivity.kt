@@ -1023,7 +1023,7 @@ class MainActivity : ComponentActivity() {
             val array = org.json.JSONArray(getSharedPreferences("joyride_recent_context", Context.MODE_PRIVATE)
                 .getString("recent_music_matches", "[]"))
             recentMusicMatches = (0 until array.length()).mapNotNull { i ->
-                val item = array.optJSONObject(i) ?: return$mapNotNull null
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
                 LocalMusicTrack(item.optLong("id"), item.optString("title"), item.optString("artist"))
             }
         } catch (_: Exception) { recentMusicMatches = emptyList() }
@@ -1036,10 +1036,10 @@ class MainActivity : ComponentActivity() {
         val isPdf = value.contains("pdf") || value.contains("پی دی اف") || value.contains("پی‌دی‌اف")
         val query = if (isMusic) {
             value.replace(Regex("(آهنگ|موزیک|موسیقی|music|پخش|اجرا|کن|کنه|شود|بشه|بذار|بزار|برام|برای من|لطفا|لطفاً|رو|را|یه|یک|های|ها|چند|تا|تعداد|لیست|پیدا کن|پیداش کن|از|دارم|دارن|داره|دارد|وجود|هست|هستن|موجود|توی|تو|گوشیم|گوشی)", RegexOption.IGNORE_CASE), " ")
-                .replace(Regex("\\\\s+"), " ").trim()
+                .replace(Regex("\\s+"), " ").trim()
         } else {
             value.replace(Regex("(فایل|پی دی اف|پی‌دی‌اف|pdf|کجاست|کجاس|پیدا کن|پیداش کن|بگرد|مسیر|رو|را|لطفا|لطفاً|برام|برای من|در سیستم گوشی من|در سیستم گوشیم|در گوشی من|در گوشیم|توی گوشی|داخل گوشی|گوشی من|گوشیم|گوشی|در)", RegexOption.IGNORE_CASE), " ")
-                .replace(Regex("\\\\s+"), " ").trim()
+                .replace(Regex("\\s+"), " ").trim()
         }
         if (query.isBlank()) {
             sayAndShow(if (isMusic) "اسم خواننده یا آهنگ رو هم بگو؛ مثلاً آهنگ‌های معین رو پیدا کن." else "اسم فایل PDF رو بگو تا پیداش کنم.")
@@ -1090,7 +1090,7 @@ class MainActivity : ComponentActivity() {
                 persistRecentMusicSession()
                 if (found.isEmpty()) {
                     sayAndShow("هیچ آهنگی برای «${requestedArtistOrTitle}» پیدا نکردم.")
-                    return$withContext
+                    return@withContext
                 }
                 val count = found.size
                 val countText = when (count) { 1 -> "یک"; 2 -> "دو"; 3 -> "سه"; 4 -> "چهار"; 5 -> "پنج"; else -> count.toString() }
