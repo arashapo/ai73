@@ -140,10 +140,6 @@ internal object PersianCommandEngine {
         // Search and music.
         "یه سرچ بزن" to "جستجو کن",
         "یه چیزی سرچ کن" to "جستجو کن",
-        "درباره اش سرچ کن" to "جستجو کن",
-        "در موردش بگرد" to "جستجو کن",
-        "تو گوگل دنبالش بگرد" to "جستجو کن",
-        "توی گوگل پیداش کن" to "جستجو کن",
         "برام سرچ کن" to "جستجو کن",
         "تو اینترنت بگرد" to "جستجو کن",
         "توی اینترنت بگرد" to "جستجو کن",
@@ -217,6 +213,12 @@ internal object PersianCommandEngine {
                 value = "$target را باز کن"
             }
         }
+
+        // Preserve the actual search topic in natural requests.
+        val topicSearch = Regex("^(?:درباره|در مورد)\\s+(.+?)\\s+(?:سرچ کن|جستجو کن|بگرد)$")
+        topicSearch.matchEntire(value)?.let { value = "${it.groupValues[1]} جستجو کن" }
+        val googleSearch = Regex("^(?:توی گوگل|تو گوگل|در گوگل)\\s+(.+?)\\s+(?:پیدا کن|پیداش کن|بگرد)$")
+        googleSearch.matchEntire(value)?.let { value = "${it.groupValues[1]} جستجو کن" }
 
         return value.replace(Regex("\\s+"), " ").trim()
     }
