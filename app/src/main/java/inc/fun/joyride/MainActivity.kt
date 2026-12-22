@@ -982,6 +982,11 @@ class MainActivity : ComponentActivity() {
             PersianCommandGuard.Decision.ALLOW -> Unit
         }
 
+        // Freefall-inspired screen actions use Android Accessibility rather than
+        // guessed screen coordinates. Sensitive call/SMS actions stay on their
+        // existing confirmation flows.
+        if (handleFreefallScreenCommand(normalized)) return
+
         // Resolve explicit app-opening requests before SMS sending. Mentioning
         // «اس ام اس» or «پیامک» as an app name must never start the send-message flow.
         if (handleOpenAppCommand(normalized)) return
@@ -1444,6 +1449,79 @@ class MainActivity : ComponentActivity() {
             sayAndShow("تغییر بلندگوی مکالمه ممکن نشد.")
             true
         }
+    }
+
+    /**
+     * Executes the safe subset of Freefall's screen command grammar on Android.
+     * Requires the user-enabled Accessibility service; never guesses coordinates.
+     */
+    private fun handleFreefallScreenCommand(text: String): Boolean {
+        val command = FreefallCommandGrammar.parse(text) ?: return false
+        when (FreefallCommandGrammar.safety(text, command)) {
+            FreefallCommandGrammar.Safety.BLOCK_NEGATED -> {
+                sayAndShow("این فرمان منفی است؛ اجرا نمی‌کنم.")
+                return true
+            }
+            FreefallCommandGrammar.Safety.BLOCK_CONDITIONAL -> {
+                sayAndShow("برای اجرای فرمان شرطی، اول شرط را دقیق مشخص کن.")
+                return true
+            }
+            FreefallCommandGrammar.Safety.ASK_CLARIFICATION -> {
+                sayAndShow("فرمان واضح نیست؛ لطفاً دقیق‌تر بگو.")
+                return true
+            }
+            FreefallCommandGrammar.Safety.REQUIRE_CONFIRMATION -> return false
+            FreefallCommandGrammar.Safety.ALLOW -> Unit
+        }
+
+        if (command.operation == FreefallCommandGrammar.Operation.OPEN_APP ||
+            command.operation == FreefallCommandGrammar.Operation.COPY_SCREEN) return false
+
+        if (!ScreenTextAccessibilityService.isEnabled()) {
+            sayAndShow("برای کنترل عناصر برنامه‌های دیگر، دسترسی دسترس‌پذیری را فعال کن.")
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return true
+        }
+
+        val succeeded = when (command.operation) {
+            FreefallCommandGrammar.Operation.CLICK_TEXT ->
+                ScreenTextAccessibilityService.clickText(command.target.orEmpty())
+            FreefallCommandGrammar.Operation.TYPE_TEXT -> {
+                val payload = command.payload.orEmpty()
+                val target = command.target
+                if (target.isNullOrBlank()) ScreenTextAccessibilityService.typeText(payload)
+                else ScreenTextAccessibilityService.typeTextInField(target, payload)
+            }
+            FreefallCommandGrammar.Operation.SCROLL_DOWN -> ScreenTextAccessibilityService.scroll(true)
+            FreefallCommandGrammar.Operation.SCROLL_UP -> ScreenTextAccessibilityService.scroll(false)
+            FreefallCommandGrammar.Operation.READ_SCREEN -> {
+                val visibleText = ScreenTextAccessibilityService.readActiveScreenText()
+                if (visibleText.isNullOrBlank()) false else {
+                    resultLabel.text = visibleText
+                    textToSpeech?.speak(
+                        visibleText.take(1500),
+                        TextToSpeech.QUEUE_FLUSH,
+                        null,
+                        "freefall_screen_read"
+                    )
+                    true
+                }
+            }
+            FreefallCommandGrammar.Operation.BACK -> ScreenTextAccessibilityService.goBack()
+            FreefallCommandGrammar.Operation.HOME -> ScreenTextAccessibilityService.goHome()
+            FreefallCommandGrammar.Operation.WAIT -> {
+                val seconds = command.payload?.toLongOrNull() ?: return true
+                mainHandler.postDelayed({ sayAndShow("زمان انتظار تمام شد.") }, seconds * 1000L)
+                return true
+            }
+            FreefallCommandGrammar.Operation.OPEN_APP,
+            FreefallCommandGrammar.Operation.COPY_SCREEN -> return false
+        }
+        sayAndShow(
+            if (succeeded) "انجام شد و فرمان به اندروید ارسال شد."
+            else "نتوانستم این عمل را روی صفحه انجام بدهم؛ ممکن است برنامه اجازهٔ دسترسی ندهد."
+        )
+        return true
     }
 
     private fun isScreenCopyCommand(text: String): Boolean {
