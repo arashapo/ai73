@@ -616,7 +616,11 @@ class MainActivity : ComponentActivity() {
                 voiceButton.text = getString(R.string.voice_button)
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 if (matches != null && matches.isNotEmpty()) {
-                    val spoken = matches[0]
+                    // Speech providers often return several Persian hypotheses.
+                    // Prefer a lower-ranked candidate only when it clearly matches
+                    // a known command or an active confirmation step.
+                    val spoken = matches.firstOrNull { isLikelyCommandCandidate(normalizePersian(it)) }
+                        ?: matches[0]
                     runOnUiThread {
                         resultLabel.text = getString(R.string.voice_understood, spoken)
                         searchInput.setText(spoken)
@@ -683,6 +687,22 @@ class MainActivity : ComponentActivity() {
             AudioManager.FLAG_SHOW_UI
         )
         sayAndShow("صدای پخش گوشی قطع شد.")
+    }
+
+    private fun isLikelyCommandCandidate(candidate: String): Boolean {
+        if (candidate.isBlank()) return false
+        if (pendingSmsConfirmation != null || pendingNumberConfirmation != null) {
+            val confirmations = listOf(
+                "بله", "آره", "اره", "باشه", "اوکی", "اوکیه", "درسته",
+                "نه", "نخیر", "لغو", "بیخیال", "بی خیال", "نمیخوام", "نمی خوام"
+            )
+            return confirmations.any { candidate == it || candidate.startsWith("$it ") }
+        }
+        if (awaitingContactChoice || pendingSmsRecipient != null) return true
+        if (isSmsCommand(candidate) || isCallCommand(candidate)) return true
+        val number = extractPhoneNumber(candidate)
+        if (number != null && isDirectCallPhrase(candidate)) return true
+        return classifyIntent(candidate) != IntentType.UNKNOWN
     }
 
     private fun handlePersianCommand(text: String) {
