@@ -1927,7 +1927,8 @@ class MainActivity : ComponentActivity() {
             openMessagingApp()
             return true
         }
-        val target = stripOpenKeywords(value)
+        val appEntity = PersianIntentRecognizer.extractEntities(value).appName
+        val target = appEntity ?: stripOpenKeywords(value)
         if (target.isBlank()) {
             sayAndShow("اسم برنامه‌ای که می‌خوای باز کنم رو بگو.")
             return true
