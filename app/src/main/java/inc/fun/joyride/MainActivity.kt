@@ -1711,10 +1711,12 @@ class MainActivity : ComponentActivity() {
         try {
             val messagingIntent = Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_MESSAGING")
             messagingIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (messagingIntent.resolveActivity(packageManager) != null) {
+            try {
                 startActivity(messagingIntent)
                 sayAndShow("برنامه پیامک رو باز کردم.")
                 return
+            } catch (_: android.content.ActivityNotFoundException) {
+                // Fall through to known messaging packages.
             }
             val knownPackages = listOf("com.samsung.android.messaging", "com.google.android.apps.messaging")
             for (packageName in knownPackages) {
