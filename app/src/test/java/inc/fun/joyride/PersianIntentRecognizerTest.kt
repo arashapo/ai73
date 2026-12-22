@@ -1,0 +1,57 @@
+package inc.\`fun\`.joyride
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PersianIntentRecognizerTest {
+    @Test
+    fun distinguishesOpeningSmsAppFromSendingMessage() {
+        assertEquals(
+            PersianIntentRecognizer.Intent.OPEN_APP,
+            PersianIntentRecognizer.recognize("برنامه پیامک رو باز کن").intent
+        )
+        assertEquals(
+            PersianIntentRecognizer.Intent.SEND_SMS,
+            PersianIntentRecognizer.recognize("به علی پیامک بفرست").intent
+        )
+    }
+
+    @Test
+    fun identifiesCallAndExtractsContactRole() {
+        val result = PersianIntentRecognizer.recognize("به علی زنگ بزن")
+        assertEquals(PersianIntentRecognizer.Intent.CALL, result.intent)
+        assertNotNull(result.frame)
+        assertTrue(result.frame!!.target.contains("علی"))
+    }
+
+    @Test
+    fun recognizesColloquialVolumeCommand() {
+        assertEquals(
+            PersianIntentRecognizer.Intent.VOLUME_UP,
+            PersianIntentRecognizer.recognize("ولوم گوشی رو زیاد کن").intent
+        )
+    }
+
+    @Test
+    fun blocksNegatedAndConditionalActions() {
+        assertEquals(
+            PersianCommandGuard.Decision.NEGATED,
+            PersianCommandGuard.evaluate("به علی زنگ نزن")
+        )
+        assertEquals(
+            PersianCommandGuard.Decision.CONDITIONAL,
+            PersianCommandGuard.evaluate("اگر اینترنت وصل شد، به علی زنگ بزن")
+        )
+    }
+
+    @Test
+    fun plansOrderedSettingsSequence() {
+        val plan = PersianCommandPlanner.create("صدای گوشی رو زیاد کن و بعد نور صفحه رو کم کن")
+        assertNotNull(plan)
+        assertEquals(2, plan!!.steps.size)
+        assertEquals(PersianIntentRecognizer.Intent.VOLUME_UP, plan.steps[0].intent)
+        assertEquals(PersianIntentRecognizer.Intent.BRIGHTNESS_DOWN, plan.steps[1].intent)
+    }
+}
