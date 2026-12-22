@@ -2204,7 +2204,11 @@ class MainActivity : ComponentActivity() {
         if (matches.size == 1) {
             awaitingContactChoice = false
             pendingContactChoices = emptyList()
-            placeCall(matches.first().second)
+            val selected = matches.first()
+            pendingNumberConfirmation = selected.second
+            val spokenBack = selected.second.toCharArray().joinToString(" ")
+            sayAndShow("مخاطب ${selected.first} با شماره $spokenBack پیدا شد. تماس بگیرم؟ بگو بله یا نه.")
+            mainHandler.postDelayed({ startListening() }, 3500)
             return
         }
         pendingContactChoices = matches
@@ -2299,8 +2303,10 @@ class MainActivity : ComponentActivity() {
         pendingContactChoices = emptyList()
         awaitingContactChoice = false
         voiceFollowUpRetries = 0
-        sayAndShow("در حال تماس با ${selected.first}")
-        placeCall(selected.second)
+        pendingNumberConfirmation = selected.second
+        val spokenBack = selected.second.toCharArray().joinToString(" ")
+        sayAndShow("مخاطب ${selected.first} انتخاب شد؛ با شماره $spokenBack تماس بگیرم؟ بگو بله یا نه.")
+        mainHandler.postDelayed({ startListening() }, 3500)
     }
 
     private fun sayAndShow(message: String) {
