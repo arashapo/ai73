@@ -1683,8 +1683,11 @@ class MainActivity : ComponentActivity() {
 
     private fun isOpenAppCommand(text: String): Boolean {
         val value = normalizePersian(text)
-        val hasOpenVerb = listOf("باز کن", "بازش کن", "اجرا کن", "راه بنداز", "بیار بالا", "بیار").any { value.contains(it) } ||
-            value.startsWith("برو تو ") || value.startsWith("برو داخل ") || value.startsWith("وارد ")
+        val hasOpenVerb = listOf(
+            "باز کن", "بازش کن", "اجرا کن", "راه بنداز", "راه‌اندازی کن",
+            "بیار بالا", "بیار", "بالا بیار", "ببر بالا"
+        ).any { value.contains(it) } ||
+            listOf("برو تو ", "برو توی ", "برو داخل ", "وارد ", "برو به ").any { value.startsWith(it) }
         val hasAppTarget = listOf("برنامه", "اپلیکیشن", "اپ ", "اس ام اس", "اس‌ام‌اس", "پیامک", "پیام ها", "پیامها", "پیام").any { value.contains(it) }
         return hasOpenVerb && hasAppTarget
     }
