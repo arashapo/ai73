@@ -1161,16 +1161,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isNegatedActionRequest(text: String): Boolean {
+        val explicitNegations = listOf(
+            "زیاد نکن", "بالا نبر", "کم نکن", "پایین نیار",
+            "خاموش نکن", "روشن نکن", "باز نکن", "تماس نگیر",
+            "زنگ نزن", "پیامک نفرست", "پیامک نده", "پیام نده",
+            "پیام نفرست", "پخش نکن", "جستجو نکن", "سرچ نکن"
+        )
+        if (explicitNegations.any { text.contains(it) }) return true
+
+        val refusalPrefixes = listOf(
+            "نمی خواهم", "نمیخوام", "نمی خوام", "نمیخواهم",
+            "نمی خواستم", "قصد ندارم"
+        )
         val actionWords = listOf(
             "زیاد کن", "بالا ببر", "کم کن", "پایین بیار", "خاموش کن",
-            "روشن کن", "باز کن", "تماس بگیر", "زنگ بزن", "پیامک بفرست",
-            "پیامک بده", "پخش کن", "جستجو کن"
+            "روشن کن", "باز کن", "تماس بگیر", "زنگ بزن",
+            "پیامک بفرست", "پیامک بده", "پخش کن", "جستجو کن", "سرچ کن"
         )
-        val negationWords = listOf("نکن", "نکنه", "نمی خواهم", "نمیخوام", "نمی خوام", "نمیخوام")
-        return actionWords.any { action ->
-            text.contains(action.replace("کن", "نکن")) ||
-                (text.contains(action) && negationWords.any { text.contains(it) })
-        }
+        return refusalPrefixes.any { text.contains(it) } &&
+            actionWords.any { text.contains(it) }
     }
 
     private fun isQuestionOrAmbiguous(text: String): Boolean {
