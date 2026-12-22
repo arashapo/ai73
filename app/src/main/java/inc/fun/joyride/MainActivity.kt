@@ -696,6 +696,110 @@ class MainActivity : ComponentActivity() {
         UNKNOWN
     }
 
+    private val callCommandPhrases = listOf(
+        "زنگ بزن",
+        "زنگ بزن به",
+        "یه زنگ بزن",
+        "یک زنگ بزن",
+        "یه زنگ به",
+        "یک زنگ به",
+        "بهش زنگ بزن",
+        "بهش یه زنگ بزن",
+        "بهش تلفن کن",
+        "بهش تماس بگیر",
+        "تماس بگیر",
+        "تماس بگیر با",
+        "یه تماس بگیر",
+        "یک تماس بگیر",
+        "یه تماس با",
+        "یک تماس با",
+        "باهاش تماس بگیر",
+        "باهاش زنگ بزن",
+        "با او تماس بگیر",
+        "باهاش حرف بزن",
+        "باهاش صحبت کن",
+        "تلفن کن",
+        "تلفن بزن",
+        "یه تلفن بزن",
+        "یک تلفن بزن",
+        "بهش تلفن بزن",
+        "بهش زنگ بزن لطفا",
+        "لطفا زنگ بزن",
+        "لطفاً زنگ بزن",
+        "لطفا تماس بگیر",
+        "لطفاً تماس بگیر",
+        "لطفا تلفن کن",
+        "لطفاً تلفن کن",
+        "میشه زنگ بزنی",
+        "میشه تماس بگیری",
+        "میشه بهش زنگ بزنی",
+        "میشه بهش تماس بگیری",
+        "میتونی زنگ بزنی",
+        "می تونی زنگ بزنی",
+        "میتونی تماس بگیری",
+        "می تونی تماس بگیری",
+        "یه زنگ بهش بزن",
+        "یک زنگ بهش بزن",
+        "یه تماس بهش بگیر",
+        "یک تماس بهش بگیر",
+        "بهش زنگ بزن ببین",
+        "زنگش بزن",
+        "بهش زنگش بزن",
+        "زنگ بزن بهش",
+        "تماس بگیر باهاش",
+        "تماس برقرار کن",
+        "برام تماس بگیر",
+        "برام زنگ بزن",
+        "برام تلفن کن",
+        "برای من زنگ بزن",
+        "برای من تماس بگیر",
+        "یه زنگ بزن بهش",
+        "یک زنگ بزن بهش",
+        "باهاش تماس برقرار کن",
+        "باهاش تماس بگیر لطفا",
+        "باهاش زنگ بزن لطفا",
+        "شماره گیری کن",
+        "شماره‌گیری کن",
+        "شماره رو بگیر",
+        "شماره را بگیر",
+        "این شماره رو بگیر",
+        "این شماره را بگیر",
+        "به این شماره زنگ بزن",
+        "با این شماره تماس بگیر",
+        "با این شماره زنگ بزن",
+        "به این شماره تماس بگیر",
+        "زنگ بزن به این شماره",
+        "تماس بگیر با این شماره",
+        "این شماره رو شماره گیری کن",
+        "این شماره را شماره گیری کن",
+        "شماره رو بگیر برام",
+        "شماره را بگیر برام",
+        "یه تماس برقرار کن",
+        "یک تماس برقرار کن",
+        "تماس برقرار کن با",
+        "برقرار کن تماس",
+        "زنگ بزن لطفا",
+        "زنگ بزن دیگه",
+        "یه زنگ بزن دیگه",
+        "تماس بگیر دیگه",
+        "یه تماس بزن",
+        "یک تماس بزن",
+        "بهش زنگ بزن الان",
+        "الان زنگ بزن",
+        "الان تماس بگیر",
+        "همین الان زنگ بزن",
+        "همین الان تماس بگیر",
+        "بهش زنگ بزن برام",
+        "بهش تماس بگیر برام",
+        "بهش تلفن بزن برام",
+        "برو بهش زنگ بزن",
+        "برو زنگ بزن",
+        "برو تماس بگیر",
+        "یه زنگ بهش بزن لطفا",
+        "باهاش زنگ بزن الان"
+    )
+
+    private fun isCallCommand(text: String): Boolean = callCommandPhrases.any { text.contains(it) }
     private fun normalizePersian(text: String): String {
         return text
             .trim()
@@ -728,8 +832,7 @@ class MainActivity : ComponentActivity() {
 
     private fun classifyIntent(text: String): IntentType {
         // Calls must be detected before generic search or app-opening commands.
-        if (text.contains("تماس") || text.contains("زنگ") || text.contains("تلفن کن") ||
-            text.contains("شماره گیری کن") || text.contains("شماره‌گیری کن")) {
+        if (isCallCommand(text)) {
             return IntentType.CALL_CONTACT
         }
 
@@ -775,19 +878,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stripCallKeywords(text: String): String {
-        return text
-            .replace("تماس بگیر", "")
-            .replace("تماس برقرار کن", "")
-            .replace("تلفن کن", "")
-            .replace("تماس", "")
-            .replace("زنگ بزن", "")
-            .replace("شماره گیری کن", "")
-            .replace("شماره‌گیری کن", "")
-            .replace("لطفاً", "")
-            .replace("لطفا", "")
-            .replace("با ", " ")
-            .replace("به ", " ")
-            .trim()
+        var target = text
+        // Remove the longest known call phrase first, leaving the spoken contact name.
+        callCommandPhrases.sortedByDescending { it.length }.forEach { phrase ->
+            target = target.replace(phrase, " ")
+        }
+        listOf("لطفاً", "لطفا", "همین", "الان", "دیگه", "برام", "برای من",
+            "به", "با", "یه", "یک", "رو", "را", "بزن", "بگیر", "کن", "لطفا").forEach {
+            target = target.replace(it, " ")
+        }
+        return target.replace(Regex("\\s+"), " ").trim()
     }
 
     private fun stripMusicKeywords(text: String): String {
@@ -993,7 +1093,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isDirectCallPhrase(text: String): Boolean {
-        return listOf("تماس", "زنگ", "شماره", "تلفن", "بگیر").any { text.contains(it) }
+        return isCallCommand(text)
     }
 
     private fun handleDirectNumberConfirmation(answer: String) {
