@@ -78,7 +78,10 @@ internal object FreefallCommandGrammar {
         val sensitive = listOf(
             "تماس بگیر", "زنگ بزن", "پیامک بفرست", "پیامک بده", "پیام بفرست",
             "حذف کن", "پاک کن", "پرداخت کن", "خرید کن", "رمز", "گذرواژه"
-        ).any(normalized::contains)
+        ).any(normalized::contains) || command?.target?.let { target ->
+            listOf("حذف", "پاک کردن", "پرداخت", "خرید", "ارسال", "تأیید", "تایید", "رمز", "گذرواژه")
+                .any(target::contains)
+        } == true
         if (sensitive) return Safety.REQUIRE_CONFIRMATION
         return if (command == null) Safety.ASK_CLARIFICATION else Safety.ALLOW
     }
