@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private var pendingCallName: String? = null
     private var pendingContactChoices: List<Pair<String, String>> = emptyList()
     private var awaitingContactChoice = false
+    private var pendingNumberConfirmation: String? = null
     private var voiceFollowUpRetries = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var textToSpeech: TextToSpeech? = null
@@ -617,8 +618,21 @@ class MainActivity : ComponentActivity() {
 
     private fun handlePersianCommand(text: String) {
         val normalized = normalizePersian(text)
+        if (pendingNumberConfirmation != null) {
+            handleDirectNumberConfirmation(normalized)
+            return
+        }
         if (awaitingContactChoice) {
             handleContactChoice(normalized)
+            return
+        }
+
+        val spokenNumber = extractPhoneNumber(normalized)
+        if (spokenNumber != null && isDirectCallPhrase(normalized)) {
+            pendingNumberConfirmation = spokenNumber
+            val spokenBack = spokenNumber.toCharArray().joinToString(" ")
+            sayAndShow("الان با این شماره تماس می‌گیرم: $spokenBack. تأیید می‌کنی؟ بگو بله یا نه.")
+            mainHandler.postDelayed({ startListening() }, 3500)
             return
         }
 
@@ -714,8 +728,8 @@ class MainActivity : ComponentActivity() {
 
     private fun classifyIntent(text: String): IntentType {
         // Calls must be detected before generic search or app-opening commands.
-        if (text.contains("تماس بگیر") || text.contains("تماس برقرار کن") || text.contains("زنگ بزن") ||
-            text.contains("تلفن کن") || text.contains("شماره گیری کن") || text.contains("شماره‌گیری کن")) {
+        if (text.contains("تماس") || text.contains("زنگ") || text.contains("تلفن کن") ||
+            text.contains("شماره گیری کن") || text.contains("شماره‌گیری کن")) {
             return IntentType.CALL_CONTACT
         }
 
@@ -958,6 +972,52 @@ class MainActivity : ComponentActivity() {
         val countText = when (matches.size) { 2 -> "دو تا"; 3 -> "سه تا"; 4 -> "چهار تا"; else -> "${matches.size} تا" }
         sayAndShow("من $countText $requestedName پیدا کردم. بگو اولی یا دومی.")
         mainHandler.postDelayed({ startListening() }, 2300)
+    }
+
+    private fun normalizeSpokenDigits(value: String): String {
+        val out = StringBuilder()
+        value.forEach { ch ->
+            when (ch) {
+                in '۰'..'۹' -> out.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                in '٠'..'٩' -> out.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                else -> out.append(ch)
+            }
+        }
+        return out.toString()
+    }
+
+    private fun extractPhoneNumber(text: String): String? {
+        val digits = normalizeSpokenDigits(text).filter { it in '0'..'9' }
+        // Iranian mobile numbers (09xxxxxxxxx) and international numbers.
+        val candidate = digits.windowed(10, 1).firstOrNull { it.startsWith("09") }
+            ?: if (digits.length in 10..15) digits else null
+        return candidate?.takeIf { it.length in 10..15 }
+    }
+
+    private fun isDirectCallPhrase(text: String): Boolean {
+        return listOf("تماس", "زنگ", "شماره", "تلفن", "بگیر").any { text.contains(it) }
+    }
+
+    private fun handleDirectNumberConfirmation(answer: String) {
+        val yes = listOf("بله", "آره", "اره", "باشه", "اوکی", "تأیید", "تایید", "حتما",
+            "حتماً", "زنگ بزن", "تماس بگیر", "بزن", "انجام بده")
+        val no = listOf("نه", "نخیر", "لغو", "بیخیال", "بی خیال", "صبر کن", "فعلا نه", "فعلاً نه")
+        when {
+            no.any { answer == it || answer.startsWith("$it ") || answer.contains(it) } -> {
+                pendingNumberConfirmation = null
+                sayAndShow("تماس لغو شد.")
+            }
+            yes.any { answer == it || answer.startsWith("$it ") || answer.contains(it) } -> {
+                val number = pendingNumberConfirmation ?: return
+                pendingNumberConfirmation = null
+                sayAndShow("تأیید شد. در حال تماس با شماره.")
+                placeCall(number)
+            }
+            else -> {
+                sayAndShow("متوجه نشدم. برای تماس بگو بله یا آره؛ برای لغو بگو نه.")
+                mainHandler.postDelayed({ startListening() }, 2200)
+            }
+        }
     }
 
     private fun contactSearchKeys(value: String): Set<String> {
