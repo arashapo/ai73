@@ -244,8 +244,8 @@ internal object PersianCommandPlanner {
     )
 
     fun create(input: String): Plan? {
-        val separators = Regex("""\s*(?:و سپس|و بعدش|و بعد|بعدش|سپس|بعد از اون|بعد از آن)\s*""")
-        val parts = separators.split(input.trim()).map { it.trim().trim(',', '،', '.', '؛') }
+        // Reuse Freefall-inspired grammar for one canonical sequence parser.
+        val parts = FreefallCommandGrammar.splitSequence(input)
         if (parts.size < 2 || parts.size > 20 || parts.any { it.isBlank() }) return null
 
         val steps = parts.mapIndexed { index, part ->
