@@ -70,6 +70,11 @@ internal object PersianCommandEngine {
         "میشه پیامک بفرستی" to "پیامک بفرست",
         "میتونی پیامک بدی" to "پیامک بده",
         "می تونی پیامک بدی" to "پیامک بده",
+        "پیام بدم" to "پیام بده",
+        "پیام بفرستم" to "پیام بفرست",
+        "پیامک بزنم" to "پیامک بزن",
+        "اس ام اس بزنم" to "اس ام اس بزن",
+        "پیامک بفرستم" to "پیامک بفرست",
 
         // Volume: map informal and ASR variants to the current media-volume actions.
         "ولوم گوشی رو زیاد کن" to "صدا را زیاد کن",
