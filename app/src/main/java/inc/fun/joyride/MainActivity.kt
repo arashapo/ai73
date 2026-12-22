@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.ContactsContract
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
@@ -76,6 +77,11 @@ class MainActivity : ComponentActivity() {
     private var smsConfirmationRetries = 0
     private var voiceFollowUpRetries = 0
     private var executingPlannedCommands = false
+    private lateinit var gemmaStatusLabel: TextView
+    private lateinit var gemmaSelectButton: Button
+    private var gemmaConnection: GemmaModelConnection? = null
+    private var gemmaConnectJob: Job? = null
+    private val modelPickerRequestCode = 2087
     private val mainHandler = Handler(Looper.getMainLooper())
     private var textToSpeech: TextToSpeech? = null
 
@@ -266,7 +272,20 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
         }
 
+        gemmaStatusLabel = TextView(this).apply {
+            text = "وضعیت Gemma 3: هنوز فایلی انتخاب نشده است"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        gemmaSelectButton = Button(this).apply {
+            text = "انتخاب و آزمایش مدل Gemma 3"
+            setOnClickListener { openGemmaModelPicker() }
+        }
+
         root.addView(appTitle)
+        root.addView(gemmaStatusLabel)
+        root.addView(gemmaSelectButton)
         root.addView(searchInput)
         root.addView(buttonRow)
         root.addView(resultLabel)
@@ -312,6 +331,7 @@ class MainActivity : ComponentActivity() {
         root.addView(messengerSendButton)
 
         setContentView(root)
+        restoreGemmaModelOnStartup()
 
         // Start the offline wake-word foreground service after microphone permission.
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -2453,8 +2473,118 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openGemmaModelPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        try {
+            startActivityForResult(intent, modelPickerRequestCode)
+        } catch (_: Exception) {
+            gemmaStatusLabel.text = "انتخاب‌گر فایل در دسترس نیست."
+        }
+    }
+
+    @Deprecated("Deprecated in Android API; retained for compatibility with this Activity.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != modelPickerRequestCode || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        importAndTestGemmaModel(uri)
+    }
+
+    private fun restoreGemmaModelOnStartup() {
+        val modelFile = java.io.File(filesDir, "models/${GemmaModelConnection.EXPECTED_FILE_NAME}")
+        if (modelFile.isFile && modelFile.length() > 0L) {
+            gemmaStatusLabel.text = "فایل Gemma 3 پیدا شد؛ در حال آزمایش اتصال واقعی…"
+            connectGemmaModel(modelFile)
+        } else {
+            gemmaStatusLabel.text = "وضعیت Gemma 3: مدل انتخاب نشده است."
+        }
+    }
+
+    private fun importAndTestGemmaModel(uri: Uri) {
+        val displayName = contentResolver.query(
+            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+
+        if (!GemmaModelConnection.isSupportedFileName(displayName)) {
+            gemmaStatusLabel.text =
+                "فایل نامعتبر است. فایل ${GemmaModelConnection.EXPECTED_FILE_NAME} را انتخاب کن."
+            return
+        }
+
+        gemmaConnectJob?.cancel()
+        gemmaConnection?.close()
+        gemmaConnection = null
+        gemmaSelectButton.isEnabled = false
+        gemmaStatusLabel.text = "در حال بررسی و کپی فایل مدل…"
+
+        gemmaConnectJob = CoroutineScope(Dispatchers.IO + Job()).launch {
+            val target = java.io.File(filesDir, "models/${GemmaModelConnection.EXPECTED_FILE_NAME}")
+            try {
+                target.parentFile?.mkdirs()
+                contentResolver.openInputStream(uri).use { input ->
+                    requireNotNull(input) { "خواندن فایل انتخاب‌شده ممکن نشد." }
+                    java.io.FileOutputStream(target).use { output ->
+                        input.copyTo(output, bufferSize = 1024 * 1024)
+                        output.fd.sync()
+                    }
+                }
+                require(target.isFile && target.length() > 0L) {
+                    "فایل مدل خالی است یا کامل کپی نشده است."
+                }
+                withContext(Dispatchers.Main) {
+                    gemmaStatusLabel.text = "فایل دریافت شد؛ در حال بارگذاری Gemma 3 و اجرای تست…"
+                }
+                connectGemmaModel(target)
+            } catch (error: Exception) {
+                target.delete()
+                withContext(Dispatchers.Main) {
+                    gemmaSelectButton.isEnabled = true
+                    gemmaStatusLabel.text =
+                        "خطا در دریافت فایل مدل: ${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }
+    }
+
+    private fun connectGemmaModel(modelFile: java.io.File) {
+        gemmaConnectJob?.cancel()
+        gemmaConnectJob = CoroutineScope(Dispatchers.IO + Job()).launch {
+            val connection = GemmaModelConnection(modelFile, cacheDir)
+            try {
+                val answer = connection.connectAndTest()
+                withContext(Dispatchers.Main) {
+                    gemmaConnection?.close()
+                    gemmaConnection = connection
+                    gemmaSelectButton.isEnabled = true
+                    gemmaStatusLabel.text =
+                        "Gemma 3 متصل و آماده است ✓  |  پاسخ تست: ${answer.take(70)}"
+                    Toast.makeText(
+                        this@MainActivity,
+                        "اتصال واقعی به Gemma 3 موفق بود.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (error: Exception) {
+                connection.close()
+                withContext(Dispatchers.Main) {
+                    gemmaSelectButton.isEnabled = true
+                    gemmaStatusLabel.text =
+                        "فایل موجود است، اما اتصال Gemma 3 ناموفق بود: ${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        gemmaConnectJob?.cancel()
+        gemmaConnection?.close()
+        gemmaConnection = null
         stopListening()
         textToSpeech?.stop()
         textToSpeech?.shutdown()
