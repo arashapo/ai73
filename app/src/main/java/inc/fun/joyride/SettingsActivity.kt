@@ -155,7 +155,9 @@ class SettingsActivity : Activity() {
             val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
             enabled?.contains(componentName.flattenToString(), ignoreCase = true) == true
         }.getOrDefault(false)
-        permissionStatus.text = "وضعیت فعلی\nمیکروفون: ${if (mic) "فعال" else "نیازمند فعال‌سازی"}   •   دسترسی‌پذیری: ${if (accessibilityEnabled) "فعال" else "غیرفعال"}"
+        val overlayEnabled = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M ||
+            Settings.canDrawOverlays(this)
+        permissionStatus.text = "وضعیت فعلی\nمیکروفون: ${if (mic) "فعال" else "نیازمند فعال‌سازی"}   •   گوی شناور: ${if (overlayEnabled) "مجاز" else "نیازمند مجوز"}   •   دسترسی‌پذیری: ${if (accessibilityEnabled) "فعال" else "غیرفعال"}"
     }
 
     private fun openAppSettings() {
