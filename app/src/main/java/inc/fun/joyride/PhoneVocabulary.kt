@@ -513,13 +513,17 @@ internal object PhoneVocabulary {
         .take(1000)
         .sortedByDescending { it.first.length }
 
+    // Compile once at startup rather than creating 1000 regular expressions per utterance.
+    private val compiledAliases = orderedAliases.map { (spoken, canonical) ->
+        Regex(
+            "(?<![\\p{L}\\p{N}])" + Regex.escape(spoken) + "(?![\\p{L}\\p{N}])"
+        ) to canonical
+    }
+
     /** Normalize colloquial phrases without modifying substrings inside other words. */
     fun normalizeCommand(input: String): String {
         var result = input
-        for ((spoken, canonical) in orderedAliases) {
-            val pattern = Regex(
-                "(?<![\\p{L}\\p{N}])" + Regex.escape(spoken) + "(?![\\p{L}\\p{N}])"
-            )
+        for ((pattern, canonical) in compiledAliases) {
             result = pattern.replace(result, canonical)
         }
         return result.replace(Regex("\\s+"), " ").trim()
