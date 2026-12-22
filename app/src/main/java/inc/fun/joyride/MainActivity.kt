@@ -1811,28 +1811,6 @@ class MainActivity : ComponentActivity() {
         return PhoneVocabulary.normalizeCommand(PersianCommandEngine.normalize(text))
     }
 
-    private fun isNegatedActionRequest(text: String): Boolean {
-        val explicitNegations = listOf(
-            "زیاد نکن", "بالا نبر", "کم نکن", "پایین نیار",
-            "خاموش نکن", "روشن نکن", "باز نکن", "تماس نگیر",
-            "زنگ نزن", "پیامک نفرست", "پیامک نده", "پیام نده",
-            "پیام نفرست", "پخش نکن", "جستجو نکن", "سرچ نکن"
-        )
-        if (explicitNegations.any { text.contains(it) }) return true
-
-        val refusalPrefixes = listOf(
-            "نمی خواهم", "نمیخوام", "نمی خوام", "نمیخواهم",
-            "نمی خواستم", "قصد ندارم"
-        )
-        val actionWords = listOf(
-            "زیاد کن", "بالا ببر", "کم کن", "پایین بیار", "خاموش کن",
-            "روشن کن", "باز کن", "تماس بگیر", "زنگ بزن",
-            "پیامک بفرست", "پیامک بده", "پخش کن", "جستجو کن", "سرچ کن"
-        )
-        return refusalPrefixes.any { text.contains(it) } &&
-            actionWords.any { text.contains(it) }
-    }
-
     private fun isQuestionOrAmbiguous(text: String): Boolean {
         // Do not mistake action requests such as «چه آهنگی پخش کن» for questions.
         val actionMarkers = listOf(
