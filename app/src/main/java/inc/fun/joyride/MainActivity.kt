@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private var pendingTorchState: Boolean? = null
     private var pendingFileCommand: String? = null
     private var recentMusicMatches: List<LocalMusicTrack> = emptyList()
+    private var recentUserCommands: List<String> = emptyList()
     private var cursorSize = 0
     private var pendingCallName: String? = null
     private var pendingContactChoices: List<Pair<String, String>> = emptyList()
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
         cursorSize = dp(28)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         restoreRecentMusicSession()
+        restoreRecentCommandHistory()
         textToSpeech = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) textToSpeech?.language = java.util.Locale("fa", "IR")
         }
@@ -795,6 +797,7 @@ class MainActivity : ComponentActivity() {
         if (isSmsCommand(candidate) || isCallCommand(candidate)) return true
         if (isLocalFileCommandCandidate(candidate)) return true
         if (isRecentMusicSelectionCommand(candidate)) return true
+        if (isRecentContextQuestion(candidate)) return true
         val number = extractPhoneNumber(candidate)
         if (number != null && isDirectCallPhrase(candidate)) return true
         return classifyIntent(candidate) != IntentType.UNKNOWN
@@ -802,6 +805,8 @@ class MainActivity : ComponentActivity() {
 
     private fun handlePersianCommand(text: String) {
         val normalized = normalizePersian(text)
+        rememberUserCommand(text)
+        if (handleRecentContextQuestion(normalized)) return
         if (pendingSmsConfirmation != null) {
             handleSmsConfirmation(normalized)
             return
@@ -919,6 +924,44 @@ class MainActivity : ComponentActivity() {
         val pdfTarget = value.contains("pdf") || value.contains("پی دی اف") || value.contains("پی‌دی‌اف")
         val fileAction = listOf("کجاست", "کجاس", "پیدا کن", "پیداش کن", "بگرد", "مسیر").any { value.contains(it) }
         return (musicTarget && (musicAction || musicAnalysis)) || (pdfTarget && fileAction)
+    }
+
+    private fun isRecentContextQuestion(text: String): Boolean {
+        val value = normalizePersian(text)
+        return listOf("چند دقیقه پیش چی خواستم", "چی خواسته بودم", "چی گفته بودم",
+            "درخواست قبلیم چی بود", "آخرین چیزی که گفتم", "یادت هست چی گفتم",
+            "یادت میاد چی خواستم", "من چی خواستم").any { value.contains(it) }
+    }
+
+    private fun rememberUserCommand(text: String) {
+        val clean = text.trim()
+        if (clean.isBlank() || isRecentContextQuestion(clean)) return
+        recentUserCommands = (recentUserCommands + clean).takeLast(10)
+        val array = org.json.JSONArray()
+        recentUserCommands.forEach { array.put(it) }
+        getSharedPreferences("joyride_recent_context", Context.MODE_PRIVATE).edit()
+            .putString("recent_user_commands", array.toString()).apply()
+    }
+
+    private fun restoreRecentCommandHistory() {
+        try {
+            val prefs = getSharedPreferences("joyride_recent_context", Context.MODE_PRIVATE)
+            val array = org.json.JSONArray(prefs.getString("recent_user_commands", "[]"))
+            recentUserCommands = (0 until array.length()).mapNotNull { array.optString(it).takeIf { s -> s.isNotBlank() } }.takeLast(10)
+        } catch (_: Exception) { recentUserCommands = emptyList() }
+    }
+
+    private fun handleRecentContextQuestion(text: String): Boolean {
+        if (!isRecentContextQuestion(text)) return false
+        if (recentUserCommands.isEmpty()) {
+            sayAndShow("از فرمان‌های قبلی چیزی در حافظه موقت این نشست ندارم.")
+            return true
+        }
+        val summary = recentUserCommands.takeLast(5).mapIndexed { i, command -> "${i + 1}. $command" }
+        val spoken = "آخرین درخواست‌هات این‌ها بود: " + recentUserCommands.takeLast(3).joinToString("؛ ")
+        sayAndShow(spoken)
+        resultLabel.text = "آخرین فرمان‌های شما:\\n" + summary.joinToString("\\n")
+        return true
     }
 
     private fun isRecentMusicSelectionCommand(text: String): Boolean {
