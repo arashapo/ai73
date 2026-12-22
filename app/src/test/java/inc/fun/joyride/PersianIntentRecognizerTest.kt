@@ -46,6 +46,19 @@ class PersianIntentRecognizerTest {
         )
     }
 
+
+    @Test
+    fun extractsAppRecipientAndVerbatimMessageBody() {
+        val app = PersianIntentRecognizer.extractEntities("برنامه پیامک رو باز کن")
+        assertEquals("پیامک", app.appName)
+
+        val recipient = PersianIntentRecognizer.extractEntities("به علی پیامک بفرست")
+        assertEquals("علی", recipient.contactName)
+
+        val message = PersianIntentRecognizer.extractEntities("به علی پیامک بفرست، بگو سلام دنیا")
+        assertEquals("سلام دنیا", message.messageBody)
+    }
+
     @Test
     fun plansOrderedSettingsSequence() {
         val plan = PersianCommandPlanner.create("صدای گوشی رو زیاد کن و بعد نور صفحه رو کم کن")
