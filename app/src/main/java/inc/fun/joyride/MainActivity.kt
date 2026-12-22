@@ -904,13 +904,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             IntentType.MUSIC_SEARCH -> {
-                val semanticTarget = PersianIntentRecognizer.recognize(normalized).frame?.target.orEmpty()
-                val q = semanticTarget.takeIf { it.isNotBlank() } ?: stripMusicKeywords(normalized)
+                val entities = PersianIntentRecognizer.extractEntities(normalized)
+                val q = entities.searchQuery ?: stripMusicKeywords(normalized)
                 performMusicSearch(if (q.isNotEmpty()) q else "آهنگ جدید")
             }
             IntentType.WEB_SEARCH -> {
-                val semanticTarget = PersianIntentRecognizer.recognize(normalized).frame?.target.orEmpty()
-                val q = semanticTarget.takeIf { it.isNotBlank() } ?: stripSearchKeywords(normalized)
+                val entities = PersianIntentRecognizer.extractEntities(normalized)
+                val q = entities.searchQuery ?: stripSearchKeywords(normalized)
                 performSearch(if (q.isNotEmpty()) q else normalized)
             }
             IntentType.OPEN_APP_OR_SETTINGS -> {
@@ -1364,7 +1364,8 @@ class MainActivity : ComponentActivity() {
             sayAndShow("متن پیام خالیه. لطفاً متن پیامک رو بگو.")
             return
         }
-        val recipient = stripSmsKeywords(recipientText)
+        val recipientEntities = PersianIntentRecognizer.extractEntities("$recipientText پیامک بفرست")
+        val recipient = recipientEntities.contactName ?: stripSmsKeywords(recipientText)
         if (recipient.isBlank()) {
             sayAndShow("پیامک رو برای چه کسی بفرستم؟ نام مخاطب یا شماره رو بگو.")
             return
