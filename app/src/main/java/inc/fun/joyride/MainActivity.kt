@@ -1137,14 +1137,17 @@ class MainActivity : ComponentActivity() {
                 "پیامک بزن", "اس ام اس بزن", "پیام بزن").any { text.contains(it) }
 
     private fun normalizePersian(text: String): String {
-        return text
+        val base = text
             .trim()
             .lowercase()
-            .replace("ـ", "")               // Remove tatweel/kashida
-            .replace("ي", "ی")              // Arabic ye to Persian ye
-            .replace("ك", "ک")              // Arabic kaf to Persian kaf
-            .replace(" ", " ")              // Collapse multiple spaces handled below
+            .replace("ـ", "")
+            .replace("ي", "ی")
+            .replace("ك", "ک")
+            .replace('ۀ', 'ه')
+            .replace('ة', 'ه')
+            .replace(Regex("[\\u200c\\u200f\\u202a-\\u202e]"), " ")
             .replace(Regex("\\s+"), " ")
+        return PhoneVocabulary.normalizeCommand(base)
     }
 
     private fun isQuestionOrAmbiguous(text: String): Boolean {
@@ -1275,15 +1278,26 @@ class MainActivity : ComponentActivity() {
             return
         }
         // Common settings targets.
-        when (name) {
-            "تنظیمات", "setting", "settings" -> startActivity(Intent(Settings.ACTION_SETTINGS))
-            "وايرلس", "wifi", "واي فاي" -> startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-            "بلوتوت", "bluetooth" -> startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-            "صوت", "volume" -> startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
-            else -> {
-                // Fallback to web search.
-                performSearch(name)
-            }
+        when (name.replace(" ", "")) {
+            "تنظیمات", "setting", "settings", "ستینگ", "ستینگز" ->
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            "وایفای", "wifi", "wireless", "وايرلس" ->
+                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            "بلوتوث", "bluetooth", "بلوتوت" ->
+                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            "صدا", "صوت", "volume", "sound" ->
+                startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+            "نمایشگر", "صفحه", "صفحنمایش", "display" ->
+                startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            "باتری", "battery" ->
+                startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+            "برنامهها", "اپها", "apps" ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_SETTINGS))
+            "شبکه", "اینترنت", "network", "mobiledata", "دادههمراه" ->
+                startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            "سیمکارت", "sim" ->
+                startActivity(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS))
+            else -> performSearch(name)
         }
     }
 
