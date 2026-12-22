@@ -107,4 +107,44 @@ class PersianIntentRecognizerTest {
         assertEquals(PersianIntentRecognizer.Intent.VOLUME_UP, plan.steps[0].intent)
         assertEquals(PersianIntentRecognizer.Intent.BRIGHTNESS_DOWN, plan.steps[1].intent)
     }
+    @Test
+    fun plansSettingsThenOpenMessagingAppAsFinalStep() {
+        val plan = PersianCommandPlanner.create("صدای گوشی رو زیاد کن و بعد برنامه پیامک رو باز کن")
+        assertNotNull(plan)
+        assertEquals(2, plan!!.steps.size)
+        assertEquals(PersianIntentRecognizer.Intent.VOLUME_UP, plan.steps[0].intent)
+        assertEquals(PersianIntentRecognizer.Intent.OPEN_APP, plan.steps[1].intent)
+    }
+
+    @Test
+    fun plansSettingsThenCallAsFinalStepWithConfirmationRequired() {
+        val plan = PersianCommandPlanner.create("نور صفحه رو کم کن و بعد به علی زنگ بزن")
+        assertNotNull(plan)
+        assertEquals(PersianIntentRecognizer.Intent.BRIGHTNESS_DOWN, plan!!.steps[0].intent)
+        assertEquals(PersianIntentRecognizer.Intent.CALL, plan.steps[1].intent)
+    }
+
+    @Test
+    fun plansSettingsThenSmsAsFinalStep() {
+        val plan = PersianCommandPlanner.create("صدای گوشی رو زیاد کن و بعد به علی پیامک بفرست بگو سلام")
+        assertNotNull(plan)
+        assertEquals(PersianIntentRecognizer.Intent.SEND_SMS, plan!!.steps.last().intent)
+    }
+
+    @Test
+    fun rejectsSensitiveActionsBeforeLaterStepsAndUnsafeSequences() {
+        assertEquals(
+            null,
+            PersianCommandPlanner.create("به علی زنگ بزن و بعد صدای گوشی رو زیاد کن")
+        )
+        assertEquals(
+            null,
+            PersianCommandPlanner.create("اگر اینترنت وصل شد به علی زنگ بزن و بعد صدای گوشی رو زیاد کن")
+        )
+        assertEquals(
+            null,
+            PersianCommandPlanner.create("صدای گوشی رو زیاد و کم کن و بعد برنامه پیامک رو باز کن")
+        )
+    }
+
 }
