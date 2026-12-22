@@ -904,11 +904,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             IntentType.MUSIC_SEARCH -> {
-                val q = stripMusicKeywords(normalized)
+                val semanticTarget = PersianIntentRecognizer.recognize(normalized).frame?.target.orEmpty()
+                val q = semanticTarget.takeIf { it.isNotBlank() } ?: stripMusicKeywords(normalized)
                 performMusicSearch(if (q.isNotEmpty()) q else "آهنگ جدید")
             }
             IntentType.WEB_SEARCH -> {
-                val q = stripSearchKeywords(normalized)
+                val semanticTarget = PersianIntentRecognizer.recognize(normalized).frame?.target.orEmpty()
+                val q = semanticTarget.takeIf { it.isNotBlank() } ?: stripSearchKeywords(normalized)
                 performSearch(if (q.isNotEmpty()) q else normalized)
             }
             IntentType.OPEN_APP_OR_SETTINGS -> {
