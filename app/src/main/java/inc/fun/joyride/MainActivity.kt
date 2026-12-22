@@ -816,16 +816,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stripSmsKeywords(value: String): String {
-        var target = value
-        smsCommandPhrases.sortedByDescending { it.length }.forEach { phrase ->
-            target = target.replace(phrase, " ")
-        }
-        listOf("لطفاً", "لطفا", "همین", "الان", "دیگه", "برام", "برای من",
-            "به", "برای", "با", "یه", "یک", "رو", "را", "بفرست", "بده", "ارسال", "کن",
-            "پیام بده", "پیام بفرست", "یه پیام بده", "یک پیام بده", "پیامک بزن", "اس ام اس بزن", "پیام بزن").forEach {
-            target = target.replace(it, " ")
-        }
-        return target.replace(Regex("\\s+"), " ").trim()
+        val phrases = smsCommandPhrases + listOf(
+            "لطفاً", "لطفا", "خواهشا", "خواهش می کنم", "میشه", "می تونی", "میتونی",
+            "همین", "الان", "دیگه", "برام", "برای من", "به", "برای", "با",
+            "یه", "یک", "رو", "را", "بفرست", "بده", "ارسال", "کن",
+            "پیام بده", "پیام بفرست", "پیامک بزن", "اس ام اس بزن", "پیام بزن"
+        )
+        return removeWholePhrases(value, phrases)
     }
 
     private fun resolveSmsContact(name: String, body: String) {
@@ -1226,17 +1223,24 @@ class MainActivity : ComponentActivity() {
         return IntentType.UNKNOWN
     }
 
+    private fun removeWholePhrases(input: String, phrases: List<String>): String {
+        var result = input
+        for (phrase in phrases.distinct().sortedByDescending { it.length }) {
+            val pattern = Regex(
+                "(?<![\\p{L}\\p{N}])" + Regex.escape(phrase) + "(?![\\p{L}\\p{N}])"
+            )
+            result = pattern.replace(result, " ")
+        }
+        return result.replace(Regex("\\s+"), " ").trim()
+    }
+
     private fun stripCallKeywords(text: String): String {
-        var target = text
-        // Remove the longest known call phrase first, leaving the spoken contact name.
-        callCommandPhrases.sortedByDescending { it.length }.forEach { phrase ->
-            target = target.replace(phrase, " ")
-        }
-        listOf("لطفاً", "لطفا", "همین", "الان", "دیگه", "برام", "برای من",
-            "به", "با", "یه", "یک", "رو", "را", "بزن", "بگیر", "کن", "لطفا").forEach {
-            target = target.replace(it, " ")
-        }
-        return target.replace(Regex("\\s+"), " ").trim()
+        val phrases = callCommandPhrases + listOf(
+            "لطفاً", "لطفا", "خواهشا", "خواهش می کنم", "میشه", "می تونی", "میتونی",
+            "همین", "الان", "دیگه", "برام", "برای من", "به", "با", "یه", "یک",
+            "رو", "را", "بزن", "بگیری", "بزنی", "بگیر", "کن"
+        )
+        return removeWholePhrases(text, phrases)
     }
 
     private fun stripMusicKeywords(text: String): String {
