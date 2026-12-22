@@ -1082,7 +1082,7 @@ class MainActivity : ComponentActivity() {
                 isBluetooth -> {
                     sayAndShow("تنظیمات بلوتوث باز می‌شود؛ وضعیت را از پنل سیستم تغییر بده.")
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startActivity(Intent(Settings.Panel.ACTION_BLUETOOTH))
+                        startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                     } else startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                 }
                 isMobileData -> {
