@@ -50,6 +50,38 @@ import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
+    private var overlayPermissionRequested = false
+    private var floatingBubbleStarted = false
+
+    override fun onResume() {
+        super.onResume()
+        ensureFloatingBubble()
+    }
+
+    private fun ensureFloatingBubble() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            if (!overlayPermissionRequested) {
+                overlayPermissionRequested = true
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                runCatching { startActivity(intent) }.onFailure {
+                    Toast.makeText(this, "برای نمایش گوی، مجوز نمایش روی برنامه‌های دیگر را فعال کن.", Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
+        if (!floatingBubbleStarted) {
+            runCatching {
+                startService(Intent(this, FloatingBubbleService::class.java))
+                floatingBubbleStarted = true
+            }.onFailure {
+                Toast.makeText(this, "شروع گوی شناور ممکن نشد.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private lateinit var root: FrameLayout
     private lateinit var searchInput: EditText
     private lateinit var searchButton: Button
