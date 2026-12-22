@@ -42,11 +42,10 @@ internal object FreefallCommandGrammar {
         capture("""^(?:روی|رو|دکمه|گزینه)\s+(.+?)\s+(?:کلیک کن|بزن|انتخاب کن)$""")?.let {
             return Command(Operation.CLICK_TEXT, target = it, source = input)
         }
-        capture("""^(?:توی|داخل|در)\s*(?:کادر|فیلد|قسمت)?\s*(.*?)\s*(?:بنویس|تایپ کن)\s*[:：]?\s*(.+)$""")?.let {
-            val parts = it.split(Regex("""\s+"""), limit = 2)
-            if (parts.size == 2) return Command(Operation.TYPE_TEXT, target = parts[0], payload = parts[1], source = input)
+        Regex("""^(?:توی|داخل|در)\\s*(?:کادر|فیلد|قسمت)?\\s*(.+?)\\s+(?:بنویس|تایپ کن)\\s*[:：]?\\s*(.+)$""").find(text)?.let {
+            return Command(Operation.TYPE_TEXT, target = it.groupValues[1].trim(), payload = it.groupValues[2].trim(), source = input)
         }
-        capture("""^(?:بنویس|تایپ کن)\s*[:：]?\s*(.+)$""")?.let {
+        capture("""^(?:بنویس|تایپ کن)\\s*[:：]?\\s*(.+)$""")?.let {
             return Command(Operation.TYPE_TEXT, payload = it, source = input)
         }
         if (listOf("صفحه رو پایین ببر", "پایین برو", "اسکرول پایین", "برو پایین").any(text::contains))
@@ -69,10 +68,10 @@ internal object FreefallCommandGrammar {
     }
 
     fun safety(input: String, command: Command? = parse(input)): Safety {
-        return when (PersianCommandGuard.evaluate(input)) {
-            PersianCommandGuard.Decision.NEGATED -> Safety.BLOCK_NEGATED
-            PersianCommandGuard.Decision.CONDITIONAL -> Safety.BLOCK_CONDITIONAL
-            PersianCommandGuard.Decision.AMBIGUOUS -> Safety.ASK_CLARIFICATION
+        when (PersianCommandGuard.evaluate(input)) {
+            PersianCommandGuard.Decision.NEGATED -> return Safety.BLOCK_NEGATED
+            PersianCommandGuard.Decision.CONDITIONAL -> return Safety.BLOCK_CONDITIONAL
+            PersianCommandGuard.Decision.AMBIGUOUS -> return Safety.ASK_CLARIFICATION
             PersianCommandGuard.Decision.ALLOW -> Unit
         }
         val normalized = PersianCommandEngine.normalize(input)
