@@ -952,14 +952,14 @@ class MainActivity : ComponentActivity() {
         try {
             val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
                 MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DISPLAY_NAME)
-            val like = "%\${requestedArtistOrTitle.replace("%", "\\\\%").replace("_", "\\\\_")}%"
-            val selection = "\${MediaStore.Audio.Media.IS_MUSIC} != 0 AND (" +
-                "\${MediaStore.Audio.Media.ARTIST} LIKE ? OR \${MediaStore.Audio.Media.TITLE} LIKE ? OR " +
-                "\${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"
+                        val like = "%$requestedArtistOrTitle%"
+            val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND (" +
+                "${MediaStore.Audio.Media.ARTIST} LIKE ? OR ${MediaStore.Audio.Media.TITLE} LIKE ? OR " +
+                "${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"
             val matches = mutableListOf<Triple<Long, String, String>>()
             contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection,
                 arrayOf(like, like, like),
-                "\${MediaStore.Audio.Media.ARTIST} COLLATE NOCASE ASC, \${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+                "${MediaStore.Audio.Media.ARTIST} COLLATE NOCASE ASC, ${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
             )?.use { cursor ->
                 val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
                 val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -1011,11 +1011,11 @@ class MainActivity : ComponentActivity() {
                 if (found.isEmpty()) {
                     sayAndShow("فایل PDF با نام «$requestedName» پیدا نشد؛ شاید نام یا پوشه‌اش متفاوت باشه.")
                 } else {
-                    val message = if (found.size == 1) "فایل پیدا شد. مسیرش: \${found.first()}"
-                        else "چند فایل مشابه پیدا کردم:\\n" + found.mapIndexed { index, path -> "\${index + 1}. $path" }.joinToString("\\n")
+                    val message = if (found.size == 1) "فایل پیدا شد. مسیرش: ${found.first()}"
+                        else "چند فایل مشابه پیدا کردم:\\n" + found.mapIndexed { index, path -> "${index + 1}. $path" }.joinToString("\n")
                     resultLabel.text = message
                     textToSpeech?.speak(
-                        if (found.size == 1) "فایل پیدا شد. در پوشه \${java.io.File(found.first()).parent}"
+                        if (found.size == 1) "فایل پیدا شد. در پوشه ${java.io.File(found.first()).parent}"
                         else "چند فایل مشابه پیدا کردم. مسیرها روی صفحه نمایش داده شدند.",
                         TextToSpeech.QUEUE_FLUSH, null, "joyride_pdf_found")
                     resultsContainer.removeAllViews()
