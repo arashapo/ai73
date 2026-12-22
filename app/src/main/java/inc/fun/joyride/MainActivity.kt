@@ -712,7 +712,9 @@ class MainActivity : ComponentActivity() {
         }
 
         if (isSmsCommand(normalized)) {
-            prepareSmsCommand(normalized)
+            // Keep the original recognition text so the message body is never
+            // rewritten by command normalization.
+            prepareSmsCommand(text)
             return
         }
 
@@ -722,6 +724,12 @@ class MainActivity : ComponentActivity() {
             val spokenBack = spokenNumber.toCharArray().joinToString(" ")
             sayAndShow("الان با این شماره تماس می‌گیرم: $spokenBack. تأیید می‌کنی؟ بگو بله یا نه.")
             mainHandler.postDelayed({ startListening() }, 3500)
+            return
+        }
+
+        // Explicit negative commands must never execute the opposite action.
+        if (isNegatedActionRequest(normalized)) {
+            sayAndShow("متوجه شدم؛ این کار رو انجام نمی‌دم.")
             return
         }
 
@@ -766,8 +774,9 @@ class MainActivity : ComponentActivity() {
             IntentType.VOLUME_DOWN -> decreaseVolume()
             IntentType.VOLUME_MUTE -> muteVolume()
             IntentType.UNKNOWN -> {
-                // Fallback: treat as a web search.
-                performSearch(normalized)
+                // Never turn an unrecognized spoken command into an unintended
+                // network search. Ask the user to clarify instead.
+                sayAndShow("این جمله رو متوجه نشدم. لطفاً بگو چه کاری انجام بدم؛ مثلاً تماس، پیامک، بازکردن برنامه، جستجو یا کنترل صدا.")
             }
         }
     }
@@ -1149,6 +1158,19 @@ class MainActivity : ComponentActivity() {
         // First normalize natural spoken Persian, then apply the app's curated
         // device vocabulary so every feature receives the same canonical text.
         return PhoneVocabulary.normalizeCommand(PersianCommandEngine.normalize(text))
+    }
+
+    private fun isNegatedActionRequest(text: String): Boolean {
+        val actionWords = listOf(
+            "زیاد کن", "بالا ببر", "کم کن", "پایین بیار", "خاموش کن",
+            "روشن کن", "باز کن", "تماس بگیر", "زنگ بزن", "پیامک بفرست",
+            "پیامک بده", "پخش کن", "جستجو کن"
+        )
+        val negationWords = listOf("نکن", "نکنه", "نمی خواهم", "نمیخوام", "نمی خوام", "نمیخوام")
+        return actionWords.any { action ->
+            text.contains(action.replace("کن", "نکن")) ||
+                (text.contains(action) && negationWords.any { text.contains(it) })
+        }
     }
 
     private fun isQuestionOrAmbiguous(text: String): Boolean {
