@@ -132,8 +132,25 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(7, 14, 29), Color.rgb(13, 27, 48), Color.rgb(8, 17, 32))
+            )
         }
+        val contentColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(28))
+        }
+        val pageScroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(contentColumn, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        root.addView(pageScroll, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
 
         val appTitle = TextView(this).apply {
             text = getString(R.string.app_name)
@@ -283,15 +300,44 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { openGemmaModelPicker() }
         }
 
-        root.addView(appTitle)
-        root.addView(gemmaStatusLabel)
-        root.addView(gemmaSelectButton)
-        root.addView(searchInput)
-        root.addView(buttonRow)
-        root.addView(resultLabel)
-        root.addView(loadingText)
-        root.addView(resultsContainer)
-        root.addView(webView)
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(18))
+        }
+        appTitle.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        appTitle.setPadding(0, dp(8), dp(8), dp(8))
+        appTitle.textSize = 25f
+        headerRow.addView(appTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val settingsButton = Button(this).apply {
+            text = "⚙ تنظیمات"
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = glassSurface()
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }
+        headerRow.addView(settingsButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)
+        ))
+        contentColumn.addView(headerRow)
+        listOf(gemmaStatusLabel, gemmaSelectButton, searchInput, buttonRow, resultLabel,
+            loadingText, resultsContainer).forEach { view ->
+            if (view === gemmaStatusLabel || view === gemmaSelectButton || view === searchInput ||
+                view === buttonRow || view === resultLabel || view === resultsContainer) {
+                view.background = glassSurface()
+            }
+            val params = view.layoutParams
+            if (params is ViewGroup.MarginLayoutParams) {
+                params.topMargin = maxOf(params.topMargin, dp(8))
+                view.layoutParams = params
+            }
+            contentColumn.addView(view)
+        }
+        root.addView(webView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
         root.addView(cursorView)
 
         // Messenger typing panel (hidden by default).
@@ -327,11 +373,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        root.addView(messengerInput)
-        root.addView(messengerSendButton)
+        contentColumn.addView(messengerInput)
+        contentColumn.addView(messengerSendButton)
 
         setContentView(root)
         restoreGemmaModelOnStartup()
+        if (intent.getBooleanExtra(SettingsActivity.EXTRA_OPEN_GEMMA_TEST, false)) {
+            mainHandler.post { openGemmaModelPicker() }
+        }
 
         // Start the offline wake-word foreground service after microphone permission.
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -347,6 +396,14 @@ class MainActivity : ComponentActivity() {
                 handlePersianCommand(command)
                 scheduleWakeResumeIfIdle()
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(SettingsActivity.EXTRA_OPEN_GEMMA_TEST, false)) {
+            mainHandler.post { openGemmaModelPicker() }
         }
     }
 
@@ -2672,6 +2729,12 @@ class MainActivity : ComponentActivity() {
         textToSpeech?.shutdown()
         textToSpeech = null
         mainHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun glassSurface(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.argb(34, 220, 235, 255))
+        cornerRadius = dp(20).toFloat()
+        setStroke(dp(1), Color.argb(55, 190, 220, 255))
     }
 
     private fun dp(px: Int): Int = (resources.displayMetrics.density * px).roundToInt()
