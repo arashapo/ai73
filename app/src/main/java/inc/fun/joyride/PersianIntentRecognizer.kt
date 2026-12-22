@@ -170,3 +170,52 @@ internal object PersianIntentRecognizer {
         return result(Intent.UNKNOWN, 0f)
     }
 }
+
+
+/** Stage 4: block negated actions and request clarification for unsafe ambiguity. */
+internal object PersianCommandGuard {
+    enum class Decision { ALLOW, NEGATED, CONDITIONAL, AMBIGUOUS }
+
+    private val actionSignals = listOf(
+        "باز کن", "اجرا کن", "تماس بگیر", "زنگ بزن", "پیامک بفرست",
+        "پیامک بده", "پیام بفرست", "پیام بده", "زیاد کن", "کم کن",
+        "روشن کن", "خاموش کن", "پخش کن", "جستجو کن", "سرچ کن",
+        "کپی کن", "بخون", "بخوان"
+    )
+
+    fun evaluate(input: String): Decision {
+        val text = PersianCommandEngine.normalize(input)
+        if (text.isBlank()) return Decision.ALLOW
+
+        val negatedPhrases = listOf(
+            "زیاد نکن", "بالا نبر", "کم نکن", "پایین نیار",
+            "خاموش نکن", "روشن نکن", "باز نکن", "بازش نکن",
+            "اجرا نکن", "تماس نگیر", "زنگ نزن", "تلفن نکن",
+            "پیامک نفرست", "پیامک نده", "پیام نده", "پیام نفرست",
+            "پخش نکن", "جستجو نکن", "سرچ نکن", "کپی نکن",
+            "اسپیکر رو روشن نکن", "اسپیکر را روشن نکن"
+        )
+        if (negatedPhrases.any(text::contains)) return Decision.NEGATED
+
+        val refusal = listOf("نمی خواهم", "نمیخوام", "نمی خوام", "نمیخواهم", "قصد ندارم", "نمیخوام که")
+        if (refusal.any(text::contains) && actionSignals.any(text::contains)) return Decision.NEGATED
+
+        val hasAction = actionSignals.any(text::contains)
+        val politeConditional = listOf("اگه میشه", "اگر میشه", "اگر ممکنه", "اگه ممکنه", "اگر امکانش هست")
+            .any { text.startsWith(it) }
+        val hasCondition = listOf("اگر ", "اگه ", "به شرطی که ", "در صورتی که ", "مگر اینکه ")
+            .any(text::contains)
+        if (hasAction && hasCondition && !politeConditional) return Decision.CONDITIONAL
+
+        val hasUp = listOf("زیاد", "بیشتر", "بالا", "بلندتر", "روشن").any(text::contains)
+        val hasDown = listOf("کمتر", "کم ", "پایین", "آروم", "خاموش").any(text::contains)
+        val sameControl = listOf("صدا", "ولوم", "نور صفحه", "روشنایی", "اسپیکر", "بلندگو")
+            .any(text::contains)
+        if (sameControl && hasUp && hasDown) return Decision.AMBIGUOUS
+
+        if (text.contains("باز کن") && (text.contains("ببند") || text.contains("بسته کن"))) {
+            return Decision.AMBIGUOUS
+        }
+        return Decision.ALLOW
+    }
+}
