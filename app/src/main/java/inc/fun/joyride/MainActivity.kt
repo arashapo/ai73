@@ -798,6 +798,10 @@ class MainActivity : ComponentActivity() {
         // «برنامه اس ام اس رو باز کن» and «پیامک‌ها رو بیار بالا».
         if (isOpenAppCommand(candidate)) return true
         if (isScreenCopyCommand(candidate) || isSpeakerCommand(candidate)) return true
+        if (listOf("نور صفحه", "روشنایی صفحه", "نور نمایشگر", "روشنایی نمایشگر", "نور گوشی")
+                .any { candidate.contains(it) } &&
+            listOf("زیاد کن", "کم کن", "بیشتر کن", "روشن کن", "خاموش کن", "بالا ببر", "پایین بیار")
+                .any { candidate.contains(it) }) return true
         if (isSmsCommand(candidate) || isCallCommand(candidate)) return true
         if (isLocalFileCommandCandidate(candidate)) return true
         if (isRecentMusicSelectionCommand(candidate)) return true
