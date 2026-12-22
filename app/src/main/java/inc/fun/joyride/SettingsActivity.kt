@@ -88,6 +88,7 @@ class SettingsActivity : Activity() {
         }
 
         addSection("تنظیمات داخلی برنامه", "مدیریت تنظیمات خود Joyride و اعلان‌ها") {
+            addToggle("پاسخ صوتی دستیار", "خواندن پاسخ‌ها با صدای فارسی", "voice_responses_enabled", true)
             addAction("🔔", "تنظیمات اعلان‌ها", "مدیریت اعلان‌های برنامه در تنظیمات اندروید") {
                 openNotificationSettings()
             }
@@ -184,6 +185,40 @@ class SettingsActivity : Activity() {
     }
 
     private var activeCard: LinearLayout? = null
+
+    private fun addToggle(title: String, detail: String, key: String, defaultValue: Boolean) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = roundedSurface()
+        }
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        })
+        texts.addView(TextView(this).apply {
+            text = detail
+            textSize = 11f
+            setTextColor(Color.rgb(174, 192, 215))
+            setPadding(0, dp(3), 0, 0)
+        })
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val prefs = getSharedPreferences("joyride_settings", MODE_PRIVATE)
+        val toggle = android.widget.Switch(this).apply {
+            isChecked = prefs.getBoolean(key, defaultValue)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(key, checked).apply()
+            }
+        }
+        row.addView(toggle)
+        activeCard?.addView(row, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+    }
 
     private fun addAction(icon: String, title: String, detail: String, action: () -> Unit) {
         val row = LinearLayout(this).apply {
