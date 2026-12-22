@@ -693,7 +693,7 @@ class MainActivity : ComponentActivity() {
                 sayAndShow("ساخت پیامک لغو شد.")
             } else {
                 pendingSmsRecipient = null
-                resolveSmsContactOrNumber(recipient, normalized)
+                resolveSmsContactOrNumber(recipient, text.trim())
             }
             return
         }
@@ -764,19 +764,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun prepareSmsCommand(text: String) {
-        val normalized = normalizePersian(text)
-        val messageMarkers = listOf(" بگو ", " که ", " متن پیام ", " متن اس ام اس ", " متن ", " بنویس ")
-        var splitAt = -1
-        var markerLength = 0
-        messageMarkers.forEach { marker ->
-            val at = normalized.indexOf(marker)
-            if (at >= 0 && (splitAt < 0 || at < splitAt)) {
-                splitAt = at
-                markerLength = marker.length
-            }
-        }
-        if (splitAt < 0) {
-            val recipientOnly = stripSmsKeywords(normalized)
+        // Normalize only the command/recipient. The SMS body must remain exactly
+        // what the user dictated; command aliases must never rewrite message text.
+        val raw = text.trim()
+        val markerRegex = Regex(
+            "(?<![\\p{L}\\p{N}])(بگو|که|متن پیامک|متن اس ام اس|متن پیام|متن|بنویس)(?![\\p{L}\\p{N}])"
+        )
+        val marker = markerRegex.find(raw)
+        if (marker == null) {
+            val recipientOnly = stripSmsKeywords(normalizePersian(raw))
             if (recipientOnly.isNotBlank()) {
                 pendingSmsRecipient = recipientOnly
                 sayAndShow("متن پیامک برای $recipientOnly رو بگو.")
@@ -786,8 +782,9 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        val recipientText = normalized.substring(0, splitAt)
-        val body = normalized.substring(splitAt + markerLength).trim()
+
+        val recipientText = normalizePersian(raw.substring(0, marker.range.first))
+        val body = raw.substring(marker.range.last + 1).trim().trimStart('،', ':', '-', ' ')
         if (body.isBlank()) {
             sayAndShow("متن پیام خالیه. لطفاً متن پیامک رو بگو.")
             return
