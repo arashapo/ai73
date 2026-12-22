@@ -17,6 +17,9 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -59,6 +62,11 @@ class MainActivity : ComponentActivity() {
     private var isListening = false
     private var cursorSize = 0
     private var pendingCallName: String? = null
+    private var pendingContactChoices: List<Pair<String, String>> = emptyList()
+    private var awaitingContactChoice = false
+    private var voiceFollowUpRetries = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var textToSpeech: TextToSpeech? = null
 
     // AudioManager for system volume control.
     private lateinit var audioManager: AudioManager
@@ -96,6 +104,9 @@ class MainActivity : ComponentActivity() {
 
         cursorSize = dp(28)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        textToSpeech = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) textToSpeech?.language = java.util.Locale("fa", "IR")
+        }
 
         root = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -502,6 +513,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startListening() {
+        if (isFinishing || isDestroyed || isListening) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(
@@ -513,7 +525,7 @@ class MainActivity : ComponentActivity() {
         }
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
         val listener = object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onReadyForSpeech(params: Bundle?) { isListening = true }
             override fun onBeginningOfSpeech() {
                 isListening = true
                 voiceButton.text = getString(R.string.voice_listening)
@@ -526,12 +538,18 @@ class MainActivity : ComponentActivity() {
                 isListening = false
                 voiceButton.text = getString(R.string.voice_button)
                 runOnUiThread {
-                    resultLabel.text = getString(R.string.voice_not_understood)
-                    Toast.makeText(this@MainActivity, "خطای شنوایی: $error", Toast.LENGTH_SHORT).show()
+                    if (!awaitingContactChoice) resultLabel.text = getString(R.string.voice_not_understood)
+                    if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        Toast.makeText(this@MainActivity, "خطای شنوایی: $error", Toast.LENGTH_SHORT).show()
+                    }
                 }
                 speechRecognizer?.cancel()
                 speechRecognizer?.destroy()
                 speechRecognizer = null
+                if (awaitingContactChoice && voiceFollowUpRetries < 3) {
+                    voiceFollowUpRetries++
+                    mainHandler.postDelayed({ startListening() }, 650)
+                }
             }
             override fun onResults(results: Bundle?) {
                 isListening = false
@@ -599,6 +617,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handlePersianCommand(text: String) {
         val normalized = normalizePersian(text)
+        if (awaitingContactChoice) {
+            handleContactChoice(normalized)
+            return
+        }
 
         // 1. Check for ambiguous / question-like input first.
         if (isQuestionOrAmbiguous(normalized)) {
@@ -885,6 +907,7 @@ class MainActivity : ComponentActivity() {
 
     private fun findAndCallContact(requestedName: String) {
         val matches = mutableListOf<Pair<String, String>>()
+        val wantedKeys = contactSearchKeys(requestedName)
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
             ContactsContract.CommonDataKinds.Phone.NUMBER
@@ -898,32 +921,79 @@ class MainActivity : ComponentActivity() {
         )?.use { cursor ->
             val nameIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
             val numberIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
-            val wanted = normalizePersian(requestedName)
             while (cursor.moveToNext()) {
                 val displayName = cursor.getString(nameIndex) ?: continue
                 val number = cursor.getString(numberIndex)?.trim().orEmpty()
                 if (number.isBlank()) continue
-                val normalizedDisplay = normalizePersian(displayName)
-                if (normalizedDisplay == wanted || normalizedDisplay.contains(wanted) || wanted.contains(normalizedDisplay)) {
+                val displayKeys = contactSearchKeys(displayName)
+                val matched = displayKeys.any { displayKey -> wantedKeys.any { wantedKey ->
+                    displayKey == wantedKey || (wantedKey.length >= 2 && displayKey.length >= 2 &&
+                        (displayKey.contains(wantedKey) || wantedKey.contains(displayKey)))
+                } }
+                if (matched) {
                     val entry = displayName to number
                     if (entry !in matches) matches.add(entry)
                 }
             }
         }
         if (matches.isEmpty()) {
-            resultLabel.text = "مخاطبی با نام «$requestedName» پیدا نشد."
+            sayAndShow("مخاطبی با نام «$requestedName» پیدا نکردم.")
             return
         }
         if (matches.size == 1) {
+            awaitingContactChoice = false
+            pendingContactChoices = emptyList()
             placeCall(matches.first().second)
             return
         }
-        val labels = matches.map { "${it.first} — ${it.second}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("کدام مخاطب؟")
-            .setItems(labels) { _, which -> placeCall(matches[which].second) }
-            .setNegativeButton("لغو", null)
-            .show()
+        pendingContactChoices = matches
+        awaitingContactChoice = true
+        voiceFollowUpRetries = 0
+        val countText = when (matches.size) { 2 -> "دو تا"; 3 -> "سه تا"; 4 -> "چهار تا"; else -> "${matches.size} تا" }
+        sayAndShow("$countText مخاطب با نام $requestedName پیدا کردم. بگو اولی یا دومی.")
+        mainHandler.postDelayed({ startListening() }, 1000)
+    }
+
+    private fun contactSearchKeys(value: String): Set<String> {
+        val normalized = normalizePersian(value).replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val latin = buildString {
+            normalized.forEach { ch ->
+                append(when (ch) {
+                    'ا', 'آ' -> "a"; 'ب' -> "b"; 'پ' -> "p"; 'ت', 'ط' -> "t"
+                    'ث', 'س', 'ص' -> "s"; 'ج' -> "j"; 'چ' -> "ch"; 'ح', 'ه' -> "h"
+                    'خ' -> "kh"; 'د' -> "d"; 'ذ', 'ز', 'ظ', 'ض' -> "z"; 'ر' -> "r"
+                    'ژ' -> "zh"; 'ش' -> "sh"; 'غ' -> "gh"; 'ف' -> "f"; 'ق' -> "gh"
+                    'ک' -> "k"; 'گ' -> "g"; 'ل' -> "l"; 'م' -> "m"; 'ن' -> "n"
+                    'و' -> "v"; 'ی' -> "i"; 'ع' -> "a"; else -> ch.toString()
+                })
+            }
+        }
+        return setOf(normalized, latin).filter { it.isNotBlank() }.toSet()
+    }
+
+    private fun handleContactChoice(answer: String) {
+        val index = when (answer) {
+            "اول", "اولی", "یک", "یکی", "نفر اول", "شماره یک", "1" -> 0
+            "دوم", "دومی", "دو", "نفر دوم", "شماره دو", "2" -> 1
+            else -> -1
+        }
+        if (index !in pendingContactChoices.indices) {
+            sayAndShow("متوجه نشدم؛ بگو اولی یا دومی.")
+            voiceFollowUpRetries = 0
+            mainHandler.postDelayed({ startListening() }, 850)
+            return
+        }
+        val selected = pendingContactChoices[index]
+        pendingContactChoices = emptyList()
+        awaitingContactChoice = false
+        voiceFollowUpRetries = 0
+        sayAndShow("در حال تماس با ${selected.first}")
+        placeCall(selected.second)
+    }
+
+    private fun sayAndShow(message: String) {
+        resultLabel.text = message
+        textToSpeech?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "joyride_voice_prompt")
     }
 
     private fun placeCall(number: String) {
@@ -941,6 +1011,10 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         stopListening()
+        textToSpeech?.stop()
+        textToSpeech?.shutdown()
+        textToSpeech = null
+        mainHandler.removeCallbacksAndMessages(null)
     }
 
     private fun dp(px: Int): Int = (resources.displayMetrics.density * px).roundToInt()
