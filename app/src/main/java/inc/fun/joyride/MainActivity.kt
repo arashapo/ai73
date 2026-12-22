@@ -1260,6 +1260,8 @@ class MainActivity : ComponentActivity() {
             .replace("بازش کن", "")
             .replace("شروع کن", "")
             .replace("اجرا کن", "")
+            .replace(Regex("(?<![\\\\p{L}\\\\p{N}])(را|رو|لطفا|لطفاً)(?![\\\\p{L}\\\\p{N}])"), " ")
+            .replace(Regex("\\\\s+"), " ")
             .trim()
     }
 
