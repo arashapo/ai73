@@ -1,4 +1,4 @@
-package inc.\`fun\`.joyride
+package inc.`fun`.joyride
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
