@@ -899,7 +899,41 @@ class MainActivity : ComponentActivity() {
                                     return
                                 }
                             }
-                            else -> Unit
+                            PersianIntentRecognizer.Intent.OPEN_APP -> {
+                                if (!handleOpenAppCommand(normalizePersian(step.text))) {
+                                    sayAndShow("مرحله ${step.index} اجرا نشد؛ ادامه برنامه متوقف شد.")
+                                }
+                                // Opening another app changes foreground context; it must be last.
+                                return
+                            }
+                            PersianIntentRecognizer.Intent.CALL -> {
+                                val number = extractPhoneNumber(normalizePersian(step.text))
+                                if (number != null) {
+                                    pendingNumberConfirmation = number
+                                    val spokenBack = number.toCharArray().joinToString(" ")
+                                    sayAndShow("مرحله ${step.index}: با شماره $spokenBack تماس بگیرم؟ بگو بله یا نه.")
+                                    mainHandler.postDelayed({ startListening() }, 3000)
+                                } else {
+                                    val entities = PersianIntentRecognizer.extractEntities(normalizePersian(step.text))
+                                    val contact = entities.contactName ?: stripCallKeywords(normalizePersian(step.text))
+                                    if (contact.isBlank()) {
+                                        sayAndShow("برای مرحله تماس، نام مخاطب مشخص نیست؛ ادامه متوقف شد.")
+                                    } else {
+                                        requestContactCall(contact)
+                                    }
+                                }
+                                // Contact/number call handlers always ask for confirmation.
+                                return
+                            }
+                            PersianIntentRecognizer.Intent.SEND_SMS -> {
+                                // Existing SMS flow resolves recipient, previews the draft and asks confirmation.
+                                prepareSmsCommand(step.text)
+                                return
+                            }
+                            else -> {
+                                sayAndShow("مرحله ${step.index} پشتیبانی نمی‌شود؛ ادامه برنامه متوقف شد.")
+                                return
+                            }
                         }
                     }
                     sayAndShow("هر ${plan.steps.size} مرحله به ترتیب اجرا شد و نتیجه تنظیمات بررسی شد.")
