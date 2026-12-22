@@ -1,4 +1,4 @@
-package inc.fun.joyride
+package inc.`fun`.joyride
 
 import android.Manifest
 import android.content.Context
@@ -11,6 +11,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -37,6 +38,7 @@ import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.regex.Pattern
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
@@ -97,7 +99,7 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            padding = dp(16)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
         }
 
         val appTitle = TextView(this).apply {
@@ -149,7 +151,7 @@ class MainActivity : ComponentActivity() {
         searchButton = Button(this).apply {
             text = getString(R.string.search_button)
             textSize = 16f
-            layoutParams = ViewGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setPadding(dp(8), dp(12), dp(8), dp(12))
             setOnClickListener { performSearch(searchInput.text.toString()) }
         }
@@ -157,7 +159,7 @@ class MainActivity : ComponentActivity() {
         musicButton = Button(this).apply {
             text = getString(R.string.music_button)
             textSize = 16f
-            layoutParams = ViewGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setPadding(dp(8), dp(12), dp(8), dp(12))
             setOnClickListener {
                 val q = if (searchInput.text.isNotEmpty()) searchInput.text.toString()
@@ -169,7 +171,7 @@ class MainActivity : ComponentActivity() {
         voiceButton = Button(this).apply {
             text = getString(R.string.voice_button)
             textSize = 16f
-            layoutParams = ViewGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setPadding(dp(8), dp(12), dp(8), dp(12))
             setOnClickListener { toggleVoiceInput() }
         }
@@ -413,7 +415,7 @@ class MainActivity : ComponentActivity() {
         val matcher = pattern.matcher(html)
         while (matcher.find() && results.size < 8) {
             var rawHref = matcher.group(1)
-            var title = matcher.group(2).replace(Pattern.compile("<.*?>"), "").trim()
+            var title = matcher.group(2).replace(Regex("<.*?>"), "").trim()
             if (rawHref.startsWith("//")) rawHref = "https:$rawHref"
             if (!rawHref.startsWith("http")) continue
             if (title.isBlank()) title = rawHref
@@ -429,7 +431,7 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            padding = dp(8)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
         }
 
         val title = TextView(this).apply {
@@ -462,7 +464,7 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setOnClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.primaryClip = android.content.ClipData.newPlainText("link", item.url)
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("link", item.url))
                 Toast.makeText(this@MainActivity, "لینک کپی شد.", Toast.LENGTH_SHORT).show()
             }
         }
@@ -786,7 +788,7 @@ class MainActivity : ComponentActivity() {
 
         // Copy text to clipboard so the user can paste in Messenger.
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        clipboard.primaryClip = android.content.ClipData.newPlainText("messenger_text", text)
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("messenger_text", text))
 
         // Try to open Facebook Messenger.
         val packageManager = packageManager
