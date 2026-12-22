@@ -51,8 +51,8 @@ internal object PersianIntentRecognizer {
             ?.takeIf { it.count { ch -> ch.isDigit() } >= 7 }
 
         // Preserve the message body exactly as spoken; normalize only for matching.
-        val bodyMatch = Regex("""(?:متن(?:ش)?(?: اینه| این است)?|بگو|بنویس)\s*[:：،]?\s*(.+)$""")
-            .find(input.trim(), RegexOption.IGNORE_CASE)
+        val bodyMatch = Regex("""(?:متن(?:ش)?(?: اینه| این است)?|بگو|بنویس)\s*[:：،]?\s*(.+)$""", RegexOption.IGNORE_CASE)
+            .find(input.trim())
         val body = bodyMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
 
         fun cleanTarget(value: String): String? = value
