@@ -3,6 +3,8 @@ package inc.`fun`.joyride
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.provider.ContactsContract
+import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Color
@@ -56,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
     private var cursorSize = 0
+    private var pendingCallName: String? = null
 
     // AudioManager for system volume control.
     private lateinit var audioManager: AudioManager
@@ -607,6 +610,14 @@ class MainActivity : ComponentActivity() {
         val intent = classifyIntent(normalized)
 
         when (intent) {
+            IntentType.CALL_CONTACT -> {
+                val contactName = stripCallKeywords(normalized)
+                if (contactName.isBlank()) {
+                    resultLabel.text = "نام مخاطب را مشخص کنید."
+                } else {
+                    requestContactCall(contactName)
+                }
+            }
             IntentType.MUSIC_SEARCH -> {
                 val q = stripMusicKeywords(normalized)
                 performMusicSearch(if (q.isNotEmpty()) q else "آهنگ جدید")
@@ -638,6 +649,7 @@ class MainActivity : ComponentActivity() {
     // ---------- Persian intent classification ----------
 
     private enum class IntentType {
+        CALL_CONTACT,
         MUSIC_SEARCH,
         WEB_SEARCH,
         OPEN_APP_OR_SETTINGS,
@@ -679,6 +691,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun classifyIntent(text: String): IntentType {
+        // Calls must be detected before generic search or app-opening commands.
+        if (text.contains("تماس بگیر") || text.contains("زنگ بزن") ||
+            text.contains("شماره گیری کن") || text.contains("شماره‌گیری کن")) {
+            return IntentType.CALL_CONTACT
+        }
+
         // Volume control.
         if (text.contains("صدا را زیاد کن") || text.contains("صدا زیاد کن") ||
             text.contains("صدا را بالا کن") || text.contains("بالا کن صدای") ||
@@ -718,6 +736,20 @@ class MainActivity : ComponentActivity() {
         }
 
         return IntentType.UNKNOWN
+    }
+
+    private fun stripCallKeywords(text: String): String {
+        return text
+            .replace("تماس بگیر", "")
+            .replace("تماس", "")
+            .replace("زنگ بزن", "")
+            .replace("شماره گیری کن", "")
+            .replace("شماره‌گیری کن", "")
+            .replace("لطفاً", "")
+            .replace("لطفا", "")
+            .replace("با ", " ")
+            .replace("به ", " ")
+            .trim()
     }
 
     private fun stripMusicKeywords(text: String): String {
@@ -822,6 +854,85 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 1001 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             startListening()
+        } else if (requestCode == 1002) {
+            val name = pendingCallName
+            pendingCallName = null
+            if (name != null && ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                findAndCallContact(name)
+            } else if (name != null) {
+                resultLabel.text = "برای پیدا کردن مخاطب، اجازه دسترسی به مخاطبین لازم است."
+            }
+        }
+    }
+
+    private fun requestContactCall(name: String) {
+        val needed = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.READ_CONTACTS)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.CALL_PHONE)
+        }
+        if (needed.isNotEmpty()) {
+            pendingCallName = name
+            ActivityCompat.requestPermissions(this, needed.toTypedArray(), 1002)
+        } else {
+            findAndCallContact(name)
+        }
+    }
+
+    private fun findAndCallContact(requestedName: String) {
+        val matches = mutableListOf<Pair<String, String>>()
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            null,
+            null,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE LOCALIZED ASC"
+        )?.use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val wanted = normalizePersian(requestedName)
+            while (cursor.moveToNext()) {
+                val displayName = cursor.getString(nameIndex) ?: continue
+                val number = cursor.getString(numberIndex)?.trim().orEmpty()
+                if (number.isBlank()) continue
+                val normalizedDisplay = normalizePersian(displayName)
+                if (normalizedDisplay == wanted || normalizedDisplay.contains(wanted) || wanted.contains(normalizedDisplay)) {
+                    val entry = displayName to number
+                    if (entry !in matches) matches.add(entry)
+                }
+            }
+        }
+        if (matches.isEmpty()) {
+            resultLabel.text = "مخاطبی با نام «$requestedName» پیدا نشد."
+            return
+        }
+        if (matches.size == 1) {
+            placeCall(matches.first().second)
+            return
+        }
+        val labels = matches.map { "${it.first} — ${it.second}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("کدام مخاطب؟")
+            .setItems(labels) { _, which -> placeCall(matches[which].second) }
+            .setNegativeButton("لغو", null)
+            .show()
+    }
+
+    private fun placeCall(number: String) {
+        val callUri = Uri.fromParts("tel", number, null)
+        val canCall = ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        val intent = Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, callUri)
+        try {
+            startActivity(intent)
+            resultLabel.text = if (canCall) "در حال برقراری تماس…" else "شماره در صفحه تماس آماده شد؛ برای تماس لمس کنید."
+        } catch (_: Exception) {
+            resultLabel.text = "باز کردن صفحه تماس ممکن نشد."
         }
     }
 
