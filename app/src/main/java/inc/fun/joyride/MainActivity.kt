@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private var isListening = false
     private var pendingTorchState: Boolean? = null
     private var pendingFileCommand: String? = null
+    private var recentMusicMatches: List<LocalMusicTrack> = emptyList()
     private var cursorSize = 0
     private var pendingCallName: String? = null
     private var pendingContactChoices: List<Pair<String, String>> = emptyList()
@@ -112,6 +113,7 @@ class MainActivity : ComponentActivity() {
 
         cursorSize = dp(28)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        restoreRecentMusicSession()
         textToSpeech = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) textToSpeech?.language = java.util.Locale("fa", "IR")
         }
@@ -792,6 +794,7 @@ class MainActivity : ComponentActivity() {
         if (awaitingContactChoice || pendingSmsRecipient != null) return true
         if (isSmsCommand(candidate) || isCallCommand(candidate)) return true
         if (isLocalFileCommandCandidate(candidate)) return true
+        if (isRecentMusicSelectionCommand(candidate)) return true
         val number = extractPhoneNumber(candidate)
         if (number != null && isDirectCallPhrase(candidate)) return true
         return classifyIntent(candidate) != IntentType.UNKNOWN
@@ -845,6 +848,8 @@ class MainActivity : ComponentActivity() {
             sayAndShow("متوجه شدم؛ این کار رو انجام نمی‌دم.")
             return
         }
+
+        if (handleRecentMusicFollowUp(normalized)) return
 
         // Local media and document requests run before general question/search routing.
         if (handleLocalFileCommand(normalized)) return
@@ -908,84 +913,160 @@ class MainActivity : ComponentActivity() {
 
     private fun isLocalFileCommandCandidate(text: String): Boolean {
         val value = normalizePersian(text)
-        val musicAction = listOf("پخش", "اجرا", "بذار", "بزار", "راه بنداز", "play").any { value.contains(it) }
         val musicTarget = listOf("آهنگ", "موزیک", "موسیقی", "music").any { value.contains(it) }
+        val musicAction = listOf("پخش", "اجرا", "بذار", "بزار", "راه بنداز", "play").any { value.contains(it) }
+        val musicAnalysis = listOf("چند تا", "چندتا", "چند آهنگ", "تعداد", "لیست", "پیدا کن", "پیداش کن").any { value.contains(it) }
         val pdfTarget = value.contains("pdf") || value.contains("پی دی اف") || value.contains("پی‌دی‌اف")
         val fileAction = listOf("کجاست", "کجاس", "پیدا کن", "پیداش کن", "بگرد", "مسیر").any { value.contains(it) }
-        return (musicAction && musicTarget) || (pdfTarget && fileAction)
+        return (musicTarget && (musicAction || musicAnalysis)) || (pdfTarget && fileAction)
     }
 
-    /** Searches shared storage for local audio and PDF files. */
+    private fun isRecentMusicSelectionCommand(text: String): Boolean {
+        if (recentMusicMatches.isEmpty()) return false
+        val value = normalizePersian(text)
+        val hasOrdinal = Regex("(اولی|اول|دومی|دوم|سومی|سوم|چهارمی|چهارم|پنجمی|پنجم|ششمی|ششم|هفتمی|هفتم|هشتمی|هشتم|نهمی|نهم|دهمی|دهم|\\\\d+|[۰-۹]+)").containsMatchIn(value)
+        val refersToMusic = listOf("پخش", "اجرا", "بذار", "بزار", "همون", "همونو", "همان", "قبلی", "آهنگ", "موزیک", "شماره").any { value.contains(it) }
+        return (refersToMusic && hasOrdinal) || listOf("همون رو پخش کن", "همونو اجرا کن", "همان را پخش کن", "آهنگ قبلی").any { value.contains(it) }
+    }
+
+    private fun handleRecentMusicFollowUp(text: String): Boolean {
+        if (!isRecentMusicSelectionCommand(text)) return false
+        val value = normalizePersian(text)
+        val words = listOf("اولی", "دومی", "سومی", "چهارمی", "پنجمی", "ششمی", "هفتمی", "هشتمی", "نهمی", "دهمی")
+        var index = -1
+        words.forEachIndexed { i, word -> if (value.contains(word)) index = i }
+        if (index < 0) {
+            val digit = Regex("[0-9۰-۹]+").find(value)?.value
+            if (digit != null) index = normalizeSpokenDigits(digit).toIntOrNull()?.minus(1) ?: -1
+            else if (value.contains("اول")) index = 0
+            else if (value.contains("دوم")) index = 1
+            else if (value.contains("سوم")) index = 2
+        }
+        if (index < 0 && listOf("همون", "همونو", "همان", "قبلی").any { value.contains(it) }) index = 0
+        if (index !in recentMusicMatches.indices) {
+            sayAndShow("از فهرست قبلی ${recentMusicMatches.size} آهنگ دارم. شماره آهنگ رو بگو؛ مثلاً دومی.")
+            return true
+        }
+        playRecentMusicTrack(index)
+        return true
+    }
+
+    private fun playRecentMusicTrack(index: Int) {
+        val track = recentMusicMatches.getOrNull(index) ?: return
+        try {
+            val uri = android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, track.id)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "audio/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "پخش آهنگ"))
+            sayAndShow("آهنگ شماره ${index + 1}: ${track.title}، ${track.artist}. پخش‌کننده رو باز کردم.")
+        } catch (_: Exception) {
+            sayAndShow("باز کردن آهنگ انتخاب‌شده ممکن نشد.")
+        }
+    }
+
+    private fun persistRecentMusicSession() {
+        val array = org.json.JSONArray()
+        recentMusicMatches.forEach { track ->
+            array.put(org.json.JSONObject().put("id", track.id).put("title", track.title).put("artist", track.artist))
+        }
+        getSharedPreferences("joyride_recent_context", Context.MODE_PRIVATE).edit()
+            .putString("recent_music_matches", array.toString()).apply()
+    }
+
+    private fun restoreRecentMusicSession() {
+        try {
+            val array = org.json.JSONArray(getSharedPreferences("joyride_recent_context", Context.MODE_PRIVATE)
+                .getString("recent_music_matches", "[]"))
+            recentMusicMatches = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return$mapNotNull null
+                LocalMusicTrack(item.optLong("id"), item.optString("title"), item.optString("artist"))
+            }
+        } catch (_: Exception) { recentMusicMatches = emptyList() }
+    }
+
     private fun handleLocalFileCommand(text: String): Boolean {
         if (!isLocalFileCommandCandidate(text)) return false
         val value = normalizePersian(text)
-        val isMusic = listOf("پخش", "اجرا", "بذار", "بزار", "راه بنداز", "play").any { value.contains(it) } &&
-            listOf("آهنگ", "موزیک", "موسیقی", "music").any { value.contains(it) }
+        val isMusic = listOf("آهنگ", "موزیک", "موسیقی", "music").any { value.contains(it) }
         val isPdf = value.contains("pdf") || value.contains("پی دی اف") || value.contains("پی‌دی‌اف")
         val query = if (isMusic) {
-            value.replace(Regex("(آهنگ|موزیک|موسیقی|music|پخش|اجرا|کن|کنه|شود|بشه|بذار|بزار|برام|برای من|لطفا|لطفاً|رو|را|یه|یک|های|ها)", RegexOption.IGNORE_CASE), " ")
-                .replace(Regex("\\s+"), " ").trim()
+            value.replace(Regex("(آهنگ|موزیک|موسیقی|music|پخش|اجرا|کن|کنه|شود|بشه|بذار|بزار|برام|برای من|لطفا|لطفاً|رو|را|یه|یک|های|ها|چند|تا|تعداد|لیست|پیدا کن|پیداش کن)", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("\\\\s+"), " ").trim()
         } else {
             value.replace(Regex("(فایل|پی دی اف|پی‌دی‌اف|pdf|کجاست|کجاس|پیدا کن|پیداش کن|بگرد|مسیر|رو|را|لطفا|لطفاً|برام|برای من|در سیستم گوشی من|در سیستم گوشیم|در گوشی من|در گوشیم|توی گوشی|داخل گوشی|گوشی من|گوشیم|گوشی|در)", RegexOption.IGNORE_CASE), " ")
-                .replace(Regex("\\s+"), " ").trim()
+                .replace(Regex("\\\\s+"), " ").trim()
         }
         if (query.isBlank()) {
-            sayAndShow(if (isMusic) "اسم خواننده یا آهنگ رو هم بگو؛ مثلاً آهنگ‌های معین رو پخش کن." else "اسم فایل PDF رو بگو تا پیداش کنم.")
+            sayAndShow(if (isMusic) "اسم خواننده یا آهنگ رو هم بگو؛ مثلاً آهنگ‌های معین رو پیدا کن." else "اسم فایل PDF رو بگو تا پیداش کنم.")
             return true
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !android.os.Environment.isExternalStorageManager()) {
             pendingFileCommand = text
             sayAndShow("برای جستجوی فایل‌های گوشی، اجازه دسترسی به فایل‌ها لازمه. صفحه اجازه رو باز می‌کنم؛ بعد از فعال‌کردنش همین فرمان رو دوباره بگو.")
-            try {
-                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
-            } catch (_: Exception) {
+            try { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }
+            catch (_: Exception) {
                 try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
                 catch (_: Exception) { sayAndShow("باز کردن صفحه اجازه فایل‌ها ممکن نشد.") }
             }
             return true
         }
-        if (isMusic) searchAndPlayLocalMusic(query) else if (isPdf) searchLocalPdf(query)
+        if (isMusic) {
+            val play = listOf("پخش", "اجرا", "بذار", "بزار", "راه بنداز", "play").any { value.contains(it) }
+            searchLocalMusicLibrary(query, play)
+        } else if (isPdf) searchLocalPdf(query)
         return true
     }
 
-    private fun searchAndPlayLocalMusic(requestedArtistOrTitle: String) {
-        try {
-            val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
-                MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DISPLAY_NAME)
-                        val like = "%$requestedArtistOrTitle%"
-            val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND (" +
-                "${MediaStore.Audio.Media.ARTIST} LIKE ? OR ${MediaStore.Audio.Media.TITLE} LIKE ? OR " +
-                "${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"
-            val matches = mutableListOf<Triple<Long, String, String>>()
-            contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection,
-                arrayOf(like, like, like),
-                "${MediaStore.Audio.Media.ARTIST} COLLATE NOCASE ASC, ${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
-            )?.use { cursor ->
-                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                while (cursor.moveToNext() && matches.size < 30) {
-                    matches.add(Triple(cursor.getLong(idColumn), cursor.getString(titleColumn).orEmpty(),
-                        cursor.getString(artistColumn).orEmpty()))
+    private fun searchLocalMusicLibrary(requestedArtistOrTitle: String, autoPlay: Boolean) {
+        sayAndShow("دارم آهنگ‌های ${requestedArtistOrTitle} رو بررسی می‌کنم.")
+        CoroutineScope(Dispatchers.IO + Job()).launch {
+            val found = try {
+                val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
+                    MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DISPLAY_NAME)
+                val like = "%${requestedArtistOrTitle}%"
+                val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND (" +
+                    "${MediaStore.Audio.Media.ARTIST} LIKE ? OR ${MediaStore.Audio.Media.TITLE} LIKE ? OR " +
+                    "${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"
+                val tracks = mutableListOf<LocalMusicTrack>()
+                contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection,
+                    arrayOf(like, like, like), "${MediaStore.Audio.Media.ARTIST} COLLATE NOCASE ASC, ${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                    val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                    while (cursor.moveToNext() && tracks.size < 100) {
+                        tracks.add(LocalMusicTrack(cursor.getLong(idCol), cursor.getString(titleCol).orEmpty(), cursor.getString(artistCol).orEmpty()))
+                    }
                 }
+                tracks
+            } catch (_: Exception) { emptyList() }
+            withContext(Dispatchers.Main) {
+                recentMusicMatches = found
+                persistRecentMusicSession()
+                if (found.isEmpty()) {
+                    sayAndShow("هیچ آهنگی برای «${requestedArtistOrTitle}» پیدا نکردم.")
+                    return$withContext
+                }
+                val count = found.size
+                val countText = when (count) { 1 -> "یک"; 2 -> "دو"; 3 -> "سه"; 4 -> "چهار"; 5 -> "پنج"; else -> count.toString() }
+                resultLabel.text = "تعداد آهنگ‌های «${requestedArtistOrTitle}»: $count"
+                resultsContainer.removeAllViews()
+                resultsContainer.visibility = View.VISIBLE
+                found.take(10).forEachIndexed { i, track ->
+                    resultsContainer.addView(TextView(this@MainActivity).apply {
+                        text = "${i + 1}. ${track.title} — ${track.artist}"
+                        textSize = 15f
+                        setTextColor(Color.WHITE)
+                        setPadding(dp(8), dp(6), dp(8), dp(6))
+                    })
+                }
+                if (autoPlay) {
+                    sayAndShow("$countText آهنگ پیدا کردم. اولین آهنگ رو پخش می‌کنم؛ برای انتخاب مورد دیگه شماره‌ش رو بگو.")
+                    playRecentMusicTrack(0)
+                } else sayAndShow("$countText آهنگ از «${requestedArtistOrTitle}» پیدا کردم. بگو مثلاً دومی رو پخش کن.")
             }
-            if (matches.isEmpty()) {
-                sayAndShow("آهنگ یا خواننده «$requestedArtistOrTitle» رو بین فایل‌های صوتی گوشی پیدا نکردم.")
-                return
-            }
-            val chosen = matches.first()
-            val audioUri = android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, chosen.first)
-            val playerIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(audioUri, "audio/*")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(Intent.createChooser(playerIntent, "پخش آهنگ"))
-            val label = listOf(chosen.second, chosen.third).filter { it.isNotBlank() }.joinToString(" — ")
-            sayAndShow("یک آهنگ پیدا کردم: $label. دارم پخش‌کننده موسیقی رو باز می‌کنم.")
-        } catch (_: SecurityException) {
-            sayAndShow("اجازه خواندن فایل‌های صوتی داده نشده. دسترسی فایل‌ها رو در تنظیمات فعال کن.")
-        } catch (_: Exception) {
-            sayAndShow("پیدا کردن یا باز کردن آهنگ ممکن نشد.")
         }
     }
 
@@ -1962,6 +2043,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    data class LocalMusicTrack(val id: Long, val title: String, val artist: String)
     data class SearchResult(val title: String, val url: String)
     data class SmsDraft(val recipientLabel: String, val number: String, val body: String)
 }
