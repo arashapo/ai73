@@ -33,6 +33,49 @@ internal object PersianIntentRecognizer {
 
     private fun hasAny(text: String, phrases: List<String>) = phrases.any(text::contains)
 
+    /** Stage 3: typed entities extracted from the recognized action and its roles. */
+    data class CommandEntities(
+        val contactName: String? = null,
+        val phoneNumber: String? = null,
+        val appName: String? = null,
+        val messageBody: String? = null,
+        val searchQuery: String? = null,
+        val settingTarget: String? = null
+    )
+
+    fun extractEntities(input: String, recognition: Recognition = recognize(input)): CommandEntities {
+        val normalized = PersianCommandEngine.normalize(input)
+        val frameTarget = recognition.frame?.target.orEmpty()
+        val numberMatch = Regex("""(?:\+?\d[\d\s().-]{5,}\d)""").find(normalized)
+        val phone = numberMatch?.value?.replace(Regex("""[^0-9+]"""), "")
+            ?.takeIf { it.count { ch -> ch.isDigit() } >= 7 }
+
+        // Preserve the message body exactly as spoken; normalize only for matching.
+        val bodyMatch = Regex("""(?:متن(?:ش)?(?: اینه| این است)?|بگو|بنویس)\s*[:：،]?\s*(.+)$""")
+            .find(input.trim(), RegexOption.IGNORE_CASE)
+        val body = bodyMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+
+        fun cleanTarget(value: String): String? = value
+            .replace(Regex("""^(?:به|برای|واسه|واسه ی|برایِ)\s*"""), "")
+            .replace(Regex("""^(?:برنامه|اپلیکیشن|اپ)\s+"""), "")
+            .trim()
+            .takeIf { it.isNotBlank() }
+
+        val target = cleanTarget(frameTarget)
+        return when (recognition.intent) {
+            Intent.CALL -> CommandEntities(contactName = target?.takeUnless { phone != null }, phoneNumber = phone)
+            Intent.SEND_SMS -> CommandEntities(contactName = target?.takeUnless { phone != null }, phoneNumber = phone, messageBody = body)
+            Intent.OPEN_APP -> CommandEntities(appName = target)
+            Intent.WEB_SEARCH, Intent.MUSIC -> CommandEntities(searchQuery = target)
+            Intent.VOLUME_UP, Intent.VOLUME_DOWN, Intent.VOLUME_MUTE -> CommandEntities(settingTarget = "volume")
+            Intent.BRIGHTNESS_UP, Intent.BRIGHTNESS_DOWN -> CommandEntities(settingTarget = "brightness")
+            Intent.SPEAKER_ON, Intent.SPEAKER_OFF -> CommandEntities(settingTarget = "speaker")
+            Intent.COPY_SCREEN -> CommandEntities(settingTarget = "screen_text")
+            else -> CommandEntities()
+        }
+    }
+
+
     private fun buildSemanticFrame(intent: Intent, text: String): SemanticFrame {
         val actionPhrases = when (intent) {
             Intent.OPEN_APP -> listOf("بازش کن", "باز کن", "اجراش کن", "اجرا کن", "راه بنداز", "بیار بالا", "بیارش بالا", "برو داخل", "برو توی", "برو تو")
