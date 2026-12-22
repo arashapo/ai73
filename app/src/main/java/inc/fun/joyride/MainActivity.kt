@@ -313,9 +313,11 @@ class MainActivity : ComponentActivity() {
             startWakeWordService()
         }
         intent.getStringExtra(WakeWordService.EXTRA_COMMAND)?.let { command ->
+            pauseWakeWordService()
             mainHandler.post {
                 searchInput.setText(command)
                 handlePersianCommand(command)
+                scheduleWakeResumeIfIdle()
             }
         }
     }
@@ -527,9 +529,29 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getStringExtra(WakeWordService.EXTRA_COMMAND)?.let { command ->
+            pauseWakeWordService()
             searchInput.setText(command)
             handlePersianCommand(command)
+            scheduleWakeResumeIfIdle()
         }
+    }
+
+    private fun pauseWakeWordService() {
+        try {
+            startService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_PAUSE))
+        } catch (_: Exception) {}
+    }
+
+    private fun scheduleWakeResumeIfIdle() {
+        mainHandler.postDelayed({
+            val waitingForReply = pendingSmsConfirmation != null ||
+                pendingNumberConfirmation != null || pendingSmsRecipient != null || awaitingContactChoice
+            if (!waitingForReply && !isFinishing && !isDestroyed) {
+                try {
+                    startService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_RESUME))
+                } catch (_: Exception) {}
+            }
+        }, 5000)
     }
 
     private fun toggleVoiceInput() {
@@ -542,6 +564,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startListening() {
         if (isFinishing || isDestroyed || isListening) return
+        pauseWakeWordService()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(
@@ -592,6 +615,7 @@ class MainActivity : ComponentActivity() {
                         resultLabel.text = getString(R.string.voice_understood, spoken)
                         searchInput.setText(spoken)
                         handlePersianCommand(spoken)
+                        scheduleWakeResumeIfIdle()
                     }
                 }
                 speechRecognizer?.cancel()
