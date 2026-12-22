@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.provider.ContactsContract
+import android.provider.MediaStore
 import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
@@ -62,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
     private var pendingTorchState: Boolean? = null
+    private var pendingFileCommand: String? = null
     private var cursorSize = 0
     private var pendingCallName: String? = null
     private var pendingContactChoices: List<Pair<String, String>> = emptyList()
@@ -789,6 +791,7 @@ class MainActivity : ComponentActivity() {
         }
         if (awaitingContactChoice || pendingSmsRecipient != null) return true
         if (isSmsCommand(candidate) || isCallCommand(candidate)) return true
+        if (isLocalFileCommandCandidate(candidate)) return true
         val number = extractPhoneNumber(candidate)
         if (number != null && isDirectCallPhrase(candidate)) return true
         return classifyIntent(candidate) != IntentType.UNKNOWN
@@ -843,6 +846,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // Local media and document requests run before general question/search routing.
+        if (handleLocalFileCommand(normalized)) return
+
         // Device settings and hardware controls are handled before general question/search routing.
         if (handleSystemControlCommand(normalized)) return;
 
@@ -896,6 +902,133 @@ class MainActivity : ComponentActivity() {
                 // Never turn an unrecognized spoken command into an unintended
                 // network search. Ask the user to clarify instead.
                 sayAndShow("این جمله رو متوجه نشدم. لطفاً بگو چه کاری انجام بدم؛ مثلاً تماس، پیامک، بازکردن برنامه، جستجو یا کنترل صدا.")
+            }
+        }
+    }
+
+    private fun isLocalFileCommandCandidate(text: String): Boolean {
+        val value = normalizePersian(text)
+        val musicAction = listOf("پخش", "اجرا", "بذار", "بزار", "راه بنداز", "play").any { value.contains(it) }
+        val musicTarget = listOf("آهنگ", "موزیک", "موسیقی", "music").any { value.contains(it) }
+        val pdfTarget = value.contains("pdf") || value.contains("پی دی اف") || value.contains("پی‌دی‌اف")
+        val fileAction = listOf("کجاست", "کجاس", "پیدا کن", "پیداش کن", "بگرد", "مسیر").any { value.contains(it) }
+        return (musicAction && musicTarget) || (pdfTarget && fileAction)
+    }
+
+    /** Searches shared storage for local audio and PDF files. */
+    private fun handleLocalFileCommand(text: String): Boolean {
+        if (!isLocalFileCommandCandidate(text)) return false
+        val value = normalizePersian(text)
+        val isMusic = listOf("پخش", "اجرا", "بذار", "بزار", "راه بنداز", "play").any { value.contains(it) } &&
+            listOf("آهنگ", "موزیک", "موسیقی", "music").any { value.contains(it) }
+        val isPdf = value.contains("pdf") || value.contains("پی دی اف") || value.contains("پی‌دی‌اف")
+        val query = if (isMusic) {
+            value.replace(Regex("(آهنگ|موزیک|موسیقی|music|پخش|اجرا|کن|کنه|شود|بشه|بذار|بزار|برام|برای من|لطفا|لطفاً|رو|را|یه|یک)", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("\\s+"), " ").trim()
+        } else {
+            value.replace(Regex("(فایل|پی دی اف|پی‌دی‌اف|pdf|کجاست|کجاس|پیدا کن|پیداش کن|بگرد|مسیر|رو|را|لطفا|لطفاً|برام|برای من)", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("\\s+"), " ").trim()
+        }
+        if (query.isBlank()) {
+            sayAndShow(if (isMusic) "اسم خواننده یا آهنگ رو هم بگو؛ مثلاً آهنگ‌های معین رو پخش کن." else "اسم فایل PDF رو بگو تا پیداش کنم.")
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !android.os.Environment.isExternalStorageManager()) {
+            pendingFileCommand = text
+            sayAndShow("برای جستجوی فایل‌های گوشی، اجازه دسترسی به فایل‌ها لازمه. صفحه اجازه رو باز می‌کنم؛ بعد از فعال‌کردنش همین فرمان رو دوباره بگو.")
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+            } catch (_: Exception) {
+                try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                catch (_: Exception) { sayAndShow("باز کردن صفحه اجازه فایل‌ها ممکن نشد.") }
+            }
+            return true
+        }
+        if (isMusic) searchAndPlayLocalMusic(query) else if (isPdf) searchLocalPdf(query)
+        return true
+    }
+
+    private fun searchAndPlayLocalMusic(requestedArtistOrTitle: String) {
+        try {
+            val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DISPLAY_NAME)
+            val like = "%\${requestedArtistOrTitle.replace("%", "\\\\%").replace("_", "\\\\_")}%"
+            val selection = "\${MediaStore.Audio.Media.IS_MUSIC} != 0 AND (" +
+                "\${MediaStore.Audio.Media.ARTIST} LIKE ? OR \${MediaStore.Audio.Media.TITLE} LIKE ? OR " +
+                "\${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"
+            val matches = mutableListOf<Triple<Long, String, String>>()
+            contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection,
+                arrayOf(like, like, like),
+                "\${MediaStore.Audio.Media.ARTIST} COLLATE NOCASE ASC, \${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            )?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                while (cursor.moveToNext() && matches.size < 30) {
+                    matches.add(Triple(cursor.getLong(idColumn), cursor.getString(titleColumn).orEmpty(),
+                        cursor.getString(artistColumn).orEmpty()))
+                }
+            }
+            if (matches.isEmpty()) {
+                sayAndShow("آهنگ یا خواننده «$requestedArtistOrTitle» رو بین فایل‌های صوتی گوشی پیدا نکردم.")
+                return
+            }
+            val chosen = matches.first()
+            val audioUri = android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, chosen.first)
+            val playerIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(audioUri, "audio/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(playerIntent, "پخش آهنگ"))
+            val label = listOf(chosen.second, chosen.third).filter { it.isNotBlank() }.joinToString(" — ")
+            sayAndShow("یک آهنگ پیدا کردم: $label. دارم پخش‌کننده موسیقی رو باز می‌کنم.")
+        } catch (_: SecurityException) {
+            sayAndShow("اجازه خواندن فایل‌های صوتی داده نشده. دسترسی فایل‌ها رو در تنظیمات فعال کن.")
+        } catch (_: Exception) {
+            sayAndShow("پیدا کردن یا باز کردن آهنگ ممکن نشد.")
+        }
+    }
+
+    private fun searchLocalPdf(requestedName: String) {
+        sayAndShow("دارم فایل‌های PDF گوشی رو جستجو می‌کنم.")
+        CoroutineScope(Dispatchers.IO + Job()).launch {
+            val found = try {
+                val root = android.os.Environment.getExternalStorageDirectory()
+                val wanted = normalizePersian(requestedName).lowercase()
+                root.walkTopDown()
+                    .onEnter { directory ->
+                        val path = directory.absolutePath
+                        !path.contains("/Android/data") && !path.contains("/Android/obb") &&
+                            !path.contains("/.thumbnails")
+                    }
+                    .filter { file ->
+                        file.isFile && file.extension.equals("pdf", ignoreCase = true) &&
+                            normalizePersian(file.nameWithoutExtension).lowercase().contains(wanted)
+                    }
+                    .take(6).map { it.absolutePath }.toList()
+            } catch (_: Exception) { emptyList() }
+            withContext(Dispatchers.Main) {
+                if (found.isEmpty()) {
+                    sayAndShow("فایل PDF با نام «$requestedName» پیدا نشد؛ شاید نام یا پوشه‌اش متفاوت باشه.")
+                } else {
+                    val message = if (found.size == 1) "فایل پیدا شد. مسیرش: \${found.first()}"
+                        else "چند فایل مشابه پیدا کردم:\\n" + found.mapIndexed { index, path -> "\${index + 1}. $path" }.joinToString("\\n")
+                    resultLabel.text = message
+                    textToSpeech?.speak(
+                        if (found.size == 1) "فایل پیدا شد. در پوشه \${java.io.File(found.first()).parent}"
+                        else "چند فایل مشابه پیدا کردم. مسیرها روی صفحه نمایش داده شدند.",
+                        TextToSpeech.QUEUE_FLUSH, null, "joyride_pdf_found")
+                    resultsContainer.removeAllViews()
+                    resultsContainer.visibility = View.VISIBLE
+                    found.forEach { path ->
+                        resultsContainer.addView(TextView(this@MainActivity).apply {
+                            text = path
+                            textSize = 14f
+                            setTextColor(Color.WHITE)
+                            setPadding(dp(8), dp(8), dp(8), dp(8))
+                        })
+                    }
+                }
             }
         }
     }
