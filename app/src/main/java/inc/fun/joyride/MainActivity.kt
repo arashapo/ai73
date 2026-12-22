@@ -794,8 +794,10 @@ class MainActivity : ComponentActivity() {
             return confirmations.any { candidate == it || candidate.startsWith("$it ") }
         }
         if (awaitingContactChoice || pendingSmsRecipient != null) return true
-        if (isSmsCommand(candidate) || isCallCommand(candidate)) return true
+        // App-launch intent takes priority over SMS-send intent for phrases such as
+        // «برنامه اس ام اس رو باز کن» and «پیامک‌ها رو بیار بالا».
         if (isOpenAppCommand(candidate)) return true
+        if (isSmsCommand(candidate) || isCallCommand(candidate)) return true
         if (isLocalFileCommandCandidate(candidate)) return true
         if (isRecentMusicSelectionCommand(candidate)) return true
         if (isRecentContextQuestion(candidate)) return true
@@ -832,6 +834,10 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // Resolve explicit app-opening requests before SMS sending. Mentioning
+        // «اس ام اس» or «پیامک» as an app name must never start the send-message flow.
+        if (handleOpenAppCommand(normalized)) return
+
         if (isSmsCommand(normalized)) {
             // Keep the original recognition text so the message body is never
             // rewritten by command normalization.
@@ -859,9 +865,6 @@ class MainActivity : ComponentActivity() {
 
         // Local media and document requests run before general question/search routing.
         if (handleLocalFileCommand(normalized)) return
-
-        // App-launch commands are resolved before generic search or messaging actions.
-        if (handleOpenAppCommand(normalized)) return
 
         // Device settings and hardware controls are handled before general question/search routing.
         if (handleSystemControlCommand(normalized)) return;
@@ -1684,18 +1687,24 @@ class MainActivity : ComponentActivity() {
     private fun isOpenAppCommand(text: String): Boolean {
         val value = normalizePersian(text)
         val hasOpenVerb = listOf(
-            "باز کن", "بازش کن", "اجرا کن", "راه بنداز", "راه‌اندازی کن",
-            "بیار بالا", "بیار", "بالا بیار", "ببر بالا"
+            "باز کن", "بازش کن", "بازش", "اجرا کن", "راه بنداز", "راه‌اندازی کن",
+            "بیار بالا", "بیارش بالا", "بیار برنامه", "بیاور بالا", "بالا بیار", "ببر بالا"
         ).any { value.contains(it) } ||
             listOf("برو تو ", "برو توی ", "برو داخل ", "وارد ", "برو به ").any { value.startsWith(it) }
-        val hasAppTarget = listOf("برنامه", "اپلیکیشن", "اپ ", "اس ام اس", "اس‌ام‌اس", "پیامک", "پیام ها", "پیامها", "پیام").any { value.contains(it) }
+        val hasAppTarget = listOf(
+            "برنامه", "اپلیکیشن", "اپ ", "اس ام اس", "اس‌ام‌اس", "sms", "messaging",
+            "پیامک", "پیام ها", "پیامها", "پیام رسان", "پیامرسان", "messages", "پیام"
+        ).any { value.contains(it) }
         return hasOpenVerb && hasAppTarget
     }
 
     private fun handleOpenAppCommand(text: String): Boolean {
         if (!isOpenAppCommand(text)) return false
         val value = normalizePersian(text)
-        val smsTarget = listOf("اس ام اس", "اس‌ام‌اس", "sms", "پیامک", "پیام ها", "پیامها", "برنامه پیام", "پیام").any { value.contains(it) }
+        val smsTarget = listOf(
+            "اس ام اس", "اس‌ام‌اس", "sms", "messaging", "messages", "پیامک",
+            "پیام ها", "پیامها", "پیام رسان", "پیامرسان", "برنامه پیام", "پیام"
+        ).any { value.contains(it) }
         if (smsTarget) {
             openMessagingApp()
             return true
