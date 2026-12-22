@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private var awaitingContactChoice = false
     private var pendingNumberConfirmation: String? = null
     private var pendingSmsConfirmation: SmsDraft? = null
+    private var pendingSmsRecipient: String? = null
     private var smsConfirmationRetries = 0
     private var voiceFollowUpRetries = 0
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -632,6 +633,17 @@ class MainActivity : ComponentActivity() {
             handleDirectNumberConfirmation(normalized)
             return
         }
+        if (pendingSmsRecipient != null && !isSmsCommand(normalized)) {
+            val recipient = pendingSmsRecipient ?: return
+            if (normalized in listOf("لغو", "بیخیال", "بی خیال", "نه")) {
+                pendingSmsRecipient = null
+                sayAndShow("ساخت پیامک لغو شد.")
+            } else {
+                pendingSmsRecipient = null
+                resolveSmsContactOrNumber(recipient, normalized)
+            }
+            return
+        }
         if (awaitingContactChoice) {
             handleContactChoice(normalized)
             return
@@ -711,7 +723,14 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (splitAt < 0) {
-            sayAndShow("متن پیامت چیه؟ بعد از گفتن متن، گیرنده را هم تأیید می‌کنم.")
+            val recipientOnly = stripSmsKeywords(normalized)
+            if (recipientOnly.isNotBlank()) {
+                pendingSmsRecipient = recipientOnly
+                sayAndShow("متن پیامک برای $recipientOnly رو بگو.")
+                mainHandler.postDelayed({ startListening() }, 2600)
+            } else {
+                sayAndShow("متن پیام و نام گیرنده رو با هم بگو؛ مثلاً: به علی پیامک بده، بگو سلام.")
+            }
             return
         }
         val recipientText = normalized.substring(0, splitAt)
@@ -725,6 +744,10 @@ class MainActivity : ComponentActivity() {
             sayAndShow("پیامک رو برای چه کسی بفرستم؟ نام مخاطب یا شماره رو بگو.")
             return
         }
+        resolveSmsContactOrNumber(recipient, body)
+    }
+
+    private fun resolveSmsContactOrNumber(recipient: String, body: String) {
         val number = extractPhoneNumber(recipient)
         if (number != null) {
             requestSmsPermissionAndConfirm(SmsDraft(recipient, number, body))
