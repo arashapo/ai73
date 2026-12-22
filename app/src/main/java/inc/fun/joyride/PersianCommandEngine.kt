@@ -159,7 +159,6 @@ internal object PersianCommandEngine {
         "میخام" to "می خواهم",
         "نمیتونم" to "نمی توانم",
         "نمیشه" to "نمی شود",
-        "میشه" to "می شود"
     ).sortedByDescending { it.first.length }
 
     fun normalize(input: String): String {
