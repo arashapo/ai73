@@ -230,12 +230,17 @@ internal object PersianCommandPlanner {
     data class Step(val index: Int, val text: String, val intent: PersianIntentRecognizer.Intent)
     data class Plan(val steps: List<Step>)
 
-    private val safeAtomicIntents = setOf(
+    private val settingsIntents = setOf(
         PersianIntentRecognizer.Intent.VOLUME_UP,
         PersianIntentRecognizer.Intent.VOLUME_DOWN,
         PersianIntentRecognizer.Intent.VOLUME_MUTE,
         PersianIntentRecognizer.Intent.BRIGHTNESS_UP,
         PersianIntentRecognizer.Intent.BRIGHTNESS_DOWN
+    )
+    private val terminalIntents = setOf(
+        PersianIntentRecognizer.Intent.OPEN_APP,
+        PersianIntentRecognizer.Intent.CALL,
+        PersianIntentRecognizer.Intent.SEND_SMS
     )
 
     fun create(input: String): Plan? {
@@ -246,7 +251,10 @@ internal object PersianCommandPlanner {
         val steps = parts.mapIndexed { index, part ->
             if (PersianCommandGuard.evaluate(part) != PersianCommandGuard.Decision.ALLOW) return null
             val intent = PersianIntentRecognizer.recognize(part).intent
-            if (intent !in safeAtomicIntents) return null
+            // App launch, call and SMS are allowed only as the final step. They
+            // may change foreground context or require a spoken confirmation.
+            val isLast = index == parts.lastIndex
+            if (intent !in settingsIntents && !(isLast && intent in terminalIntents)) return null
             Step(index + 1, part, intent)
         }
         return Plan(steps)
