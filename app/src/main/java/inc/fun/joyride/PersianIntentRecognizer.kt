@@ -201,8 +201,13 @@ internal object PersianCommandGuard {
         if (refusal.any(text::contains) && actionSignals.any(text::contains)) return Decision.NEGATED
 
         val hasAction = actionSignals.any(text::contains)
-        val politeConditional = listOf("اگه میشه", "اگر میشه", "اگر ممکنه", "اگه ممکنه", "اگر امکانش هست")
-            .any { text.startsWith(it) }
+        // "اگر میشه" is a polite request, not a logical prerequisite.
+        // It may appear before or after the requested action.
+        val politeConditional = listOf(
+            "اگه میشه", "اگه می شه", "اگر میشه", "اگر می شه",
+            "اگر ممکنه", "اگه ممکنه", "اگر امکانش هست", "اگه امکانش هست",
+            "لطفا", "لطفاً", "خواهشا", "خواهش می کنم"
+        ).any(text::contains)
         val hasCondition = listOf("اگر ", "اگه ", "به شرطی که ", "در صورتی که ", "مگر اینکه ")
             .any(text::contains)
         if (hasAction && hasCondition && !politeConditional) return Decision.CONDITIONAL
