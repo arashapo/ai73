@@ -29,5 +29,5 @@
     <string name="volume_muted">صدا خاموش شد.</string>
     <string name="volume_max">صدا حداکثری است.</string>
     <string name="volume_min">صدا حداقل است.</string>
-    <string name="accessibility_copy_description">فقط هنگام درخواست صریح شما، متن قابل‌دسترسی صفحه فعال را برای کپی‌کردن می‌خواند؛ محتوای صفحه را ذخیره یا ارسال نمی‌کند.</string>
+    <string name="accessibility_copy_description">فقط برای اجرای فرمان صریح شما، عناصر و متن قابل‌دسترسی صفحه فعال را می‌خواند و ممکن است روی عنصر مشخص‌شده کلیک کند، در فیلد فعال متن وارد کند یا صفحه را پیمایش کند؛ فیلدهای رمز را نمی‌خواند و محتوای صفحه را ذخیره یا ارسال نمی‌کند.</string>
 </resources>
