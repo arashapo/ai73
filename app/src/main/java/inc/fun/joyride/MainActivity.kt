@@ -1246,7 +1246,8 @@ class MainActivity : ComponentActivity() {
         }
 
         // Generic web search keywords.
-        if (text.contains("جستجو") || text.contains("serach") || text.contains("search") ||
+        if (text.contains("جستجو") || text.contains("سرچ") || text.contains("بگرد") ||
+            text.contains("serach") || text.contains("search") ||
             text.contains("پیدا کن") || text.contains("پیدا کردن") || text.contains("جستو جو")) {
             return IntentType.WEB_SEARCH
         }
@@ -1276,7 +1277,7 @@ class MainActivity : ComponentActivity() {
 
     private fun stripMusicKeywords(text: String): String {
         return removeWholePhrases(text, listOf(
-            "آهنگ", "موزیک", "موسیقی", "پخش کن", "بذار", "بگذار",
+            "آهنگ", "موزیک", "موسیقی", "پخش کن", "پیدا کن", "بذار", "بگذار",
             "برام", "برای من", "لطفا", "لطفاً", "یه", "یک"
         )).trim()
     }
