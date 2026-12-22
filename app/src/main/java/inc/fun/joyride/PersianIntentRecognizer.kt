@@ -15,20 +15,61 @@ internal object PersianIntentRecognizer {
         MUSIC, WEB_SEARCH, MESSENGER, UNKNOWN
     }
 
+    /** Stage 2: semantic roles connecting an action to the thing it acts on. */
+    data class SemanticFrame(
+        val intent: Intent,
+        val action: String,
+        val target: String,
+        val relation: String,
+        val originalText: String
+    )
+
     data class Recognition(
         val intent: Intent,
         val confidence: Float,
-        val evidence: List<String>
+        val evidence: List<String>,
+        val frame: SemanticFrame? = null
     )
 
     private fun hasAny(text: String, phrases: List<String>) = phrases.any(text::contains)
+
+    private fun buildSemanticFrame(intent: Intent, text: String): SemanticFrame {
+        val actionPhrases = when (intent) {
+            Intent.OPEN_APP -> listOf("بازش کن", "باز کن", "اجراش کن", "اجرا کن", "راه بنداز", "بیار بالا", "بیارش بالا", "برو داخل", "برو توی", "برو تو")
+            Intent.SEND_SMS -> listOf("پیامک بفرست", "پیامک بده", "اس ام اس بفرست", "اس ام اس بده", "پیام بفرست", "پیام بده", "ارسال کن")
+            Intent.READ_SMS -> listOf("برام بخون", "بخون", "بخوان", "نمایش بده", "نشون بده")
+            Intent.CALL -> listOf("تماس برقرار کن", "تماس بگیر", "شماره گیری کن", "زنگ بزن", "تلفن کن")
+            Intent.VOLUME_UP, Intent.BRIGHTNESS_UP -> listOf("زیاد کن", "بیشتر کن", "بالا ببر", "بلندتر کن")
+            Intent.VOLUME_DOWN, Intent.BRIGHTNESS_DOWN -> listOf("کم کن", "کمتر کن", "پایین بیار", "پایین ببر")
+            Intent.VOLUME_MUTE, Intent.SPEAKER_OFF -> listOf("خاموش کن", "قطع کن", "بی صدا کن")
+            Intent.SPEAKER_ON -> listOf("روشن کن", "فعال کن", "وصل کن")
+            Intent.COPY_SCREEN -> listOf("کپی کن", "کپی")
+            Intent.MUSIC -> listOf("پخش کن", "اجرا کن", "بذار", "بزار", "پیدا کن")
+            Intent.WEB_SEARCH -> listOf("جستجو کن", "سرچ کن", "بگرد", "پیدا کن")
+            Intent.MESSENGER -> listOf("تایپ کن", "بنویس", "پیام بده")
+            Intent.UNKNOWN -> emptyList()
+        }
+        val action = actionPhrases.sortedByDescending { it.length }.firstOrNull { text.contains(it) }.orEmpty()
+        var target = text
+        if (action.isNotBlank()) {
+            target = Regex("(?<![\\\\p{L}\\\\p{N}])" + Regex.escape(action) + "(?![\\\\p{L}\\\\p{N}])").replace(target, " ")
+        }
+        target = target
+            .replace(Regex("^(?:لطفا |لطفاً |خواهشا |میشه |می شه |می تونی |میتونی )"), "")
+            .replace(Regex("\\b(?:رو|را|به|برای من|برام|کن|بکن|الان|همین الان)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim(' ', '،', '.', '؟', '?')
+        return SemanticFrame(intent, action, target, "ACTION_TO_TARGET", text)
+    }
 
     fun recognize(input: String): Recognition {
         val text = PersianCommandEngine.normalize(input)
         if (text.isBlank()) return Recognition(Intent.UNKNOWN, 0f, emptyList())
 
-        fun result(intent: Intent, confidence: Float, vararg evidence: String) =
-            Recognition(intent, confidence, evidence.toList())
+        fun result(intent: Intent, confidence: Float, vararg evidence: String): Recognition {
+            val frame = buildSemanticFrame(intent, text)
+            return Recognition(intent, confidence, evidence.toList(), frame)
+        }
 
         val openVerb = hasAny(text, listOf(
             "باز کن", "بازش کن", "اجرا کن", "اجراش کن", "راه بنداز",
