@@ -1,5 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name" translatable="false">جستجوگر Joyride</string>
+    <string name="app_name" translatable="false">دستیار Joyride</string>
     <string name="search_hint">جستجو در اینترنت…</string>
     <string name="search_button">جستجو</string>
     <string name="music_button">جستجوی آهنگ</string>
@@ -29,4 +29,5 @@
     <string name="volume_muted">صدا خاموش شد.</string>
     <string name="volume_max">صدا حداکثری است.</string>
     <string name="volume_min">صدا حداقل است.</string>
+    <string name="accessibility_copy_description">فقط هنگام درخواست صریح شما، متن قابل‌دسترسی صفحه فعال را برای کپی‌کردن می‌خواند؛ محتوای صفحه را ذخیره یا ارسال نمی‌کند.</string>
 </resources>
