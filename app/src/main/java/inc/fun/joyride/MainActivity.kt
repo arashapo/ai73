@@ -758,8 +758,10 @@ class MainActivity : ComponentActivity() {
         val current = audioManager.getStreamVolume(stream)
         val max = audioManager.getStreamMaxVolume(stream)
         if (current < max) {
-            audioManager.setStreamVolume(stream, current + 1, AudioManager.FLAG_SHOW_UI)
-            sayAndShow("صدای پخش گوشی بیشتر شد.")
+            val expected = current + 1
+            audioManager.setStreamVolume(stream, expected, AudioManager.FLAG_SHOW_UI)
+            val actual = audioManager.getStreamVolume(stream)
+            sayAndShow(if (actual == expected) "صدای پخش گوشی بیشتر شد و مقدار جدید تأیید شد." else "درخواست افزایش صدا ثبت شد، اما مقدار جدید تأیید نشد.")
         } else {
             sayAndShow("صدای پخش گوشی از قبل روی حداکثر است.")
         }
@@ -769,20 +771,19 @@ class MainActivity : ComponentActivity() {
         val stream = AudioManager.STREAM_MUSIC
         val current = audioManager.getStreamVolume(stream)
         if (current > 0) {
-            audioManager.setStreamVolume(stream, current - 1, AudioManager.FLAG_SHOW_UI)
-            sayAndShow("صدای پخش گوشی کمتر شد.")
+            val expected = current - 1
+            audioManager.setStreamVolume(stream, expected, AudioManager.FLAG_SHOW_UI)
+            val actual = audioManager.getStreamVolume(stream)
+            sayAndShow(if (actual == expected) "صدای پخش گوشی کمتر شد و مقدار جدید تأیید شد." else "درخواست کاهش صدا ثبت شد، اما مقدار جدید تأیید نشد.")
         } else {
             sayAndShow("صدای پخش گوشی از قبل روی حداقل است.")
         }
     }
 
     private fun muteVolume() {
-        audioManager.setStreamVolume(
-            AudioManager.STREAM_MUSIC,
-            0,
-            AudioManager.FLAG_SHOW_UI
-        )
-        sayAndShow("صدای پخش گوشی قطع شد.")
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
+        val actual = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        sayAndShow(if (actual == 0) "صدای پخش گوشی قطع شد و مقدار صفر تأیید شد." else "درخواست قطع صدا ثبت شد، اما مقدار صفر تأیید نشد.")
     }
 
     private fun isLikelyCommandCandidate(candidate: String): Boolean {
@@ -1256,7 +1257,12 @@ class MainActivity : ComponentActivity() {
                     else -> 20
                 }
                 Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, value)
+                val writeAccepted = Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, value)
+                val actual = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+                if (!writeAccepted || actual != value) {
+                    sayAndShow("درخواست تغییر نور ثبت شد، اما مقدار جدید از تنظیمات تأیید نشد.")
+                    return true
+                }
                 sayAndShow(when {
                     brightnessUp -> "نور صفحه بیشتر شد."
                     brightnessDown -> "نور صفحه کمتر شد."
@@ -1345,7 +1351,10 @@ class MainActivity : ComponentActivity() {
         return try {
             @Suppress("DEPRECATION")
             audioManager.isSpeakerphoneOn = enable
-            sayAndShow(if (enable) "بلندگوی مکالمه روشن شد." else "بلندگوی مکالمه خاموش شد.")
+            val verified = audioManager.isSpeakerphoneOn == enable
+            sayAndShow(if (verified) {
+                if (enable) "بلندگوی مکالمه روشن شد و وضعیت تأیید شد." else "بلندگوی مکالمه خاموش شد و وضعیت تأیید شد."
+            } else "درخواست تغییر بلندگو ثبت شد، اما وضعیت جدید تأیید نشد.")
             true
         } catch (_: Exception) {
             sayAndShow("تغییر بلندگوی مکالمه ممکن نشد.")
@@ -1534,7 +1543,7 @@ class MainActivity : ComponentActivity() {
             val parts = smsManager.divideMessage(draft.body)
             if (parts.size > 1) smsManager.sendMultipartTextMessage(draft.number, null, parts, null, null)
             else smsManager.sendTextMessage(draft.number, null, draft.body, null, null)
-            sayAndShow("درخواست ارسال پیامک به ${draft.recipientLabel} ثبت شد.")
+            sayAndShow("درخواست ارسال پیامک به ${draft.recipientLabel} به سیستم اندروید تحویل شد؛ تحویل نهایی پیامک هنوز تأیید نشده است.")
         } catch (e: Exception) {
             sayAndShow("ارسال پیامک انجام نشد: ${e.message ?: "خطای نامشخص"}")
         }
@@ -2392,7 +2401,7 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, callUri)
         try {
             startActivity(intent)
-            resultLabel.text = if (canCall) "در حال برقراری تماس…" else "شماره در صفحه تماس آماده شد؛ برای تماس لمس کنید."
+            resultLabel.text = if (canCall) "درخواست شروع تماس به اندروید ارسال شد؛ وصل‌شدن تماس هنوز تأیید نشده است." else "صفحه شماره‌گیری باز شد؛ برای شروع تماس لمس کنید."
         } catch (_: Exception) {
             resultLabel.text = "باز کردن صفحه تماس ممکن نشد."
         }
