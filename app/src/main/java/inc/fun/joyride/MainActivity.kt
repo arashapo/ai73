@@ -1964,8 +1964,8 @@ class MainActivity : ComponentActivity() {
                 val launch = packageManager.getLaunchIntentForPackage(packageName)
                 if (launch != null) {
                     startActivity(launch)
-                    sayAndShow("برنامه پیامک رو باز کردم.")
-                    return
+                    sayAndShow("درخواست باز کردن برنامه پیامک به اندروید ارسال شد.")
+                    return true
                 }
             }
             sayAndShow("برنامه پیامک پیش‌فرض روی گوشی پیدا نشد.")
