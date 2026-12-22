@@ -839,11 +839,22 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        // Explicit negative commands must never execute the opposite action.
-        // This check must run before app-launch and SMS routing.
-        if (isNegatedActionRequest(normalized)) {
-            sayAndShow("متوجه شدم؛ این کار رو انجام نمی‌دم.")
-            return
+        // Stage 4: evaluate negation, unsupported conditions and contradictory
+        // directions before any phone action is allowed to run.
+        when (PersianCommandGuard.evaluate(normalized)) {
+            PersianCommandGuard.Decision.NEGATED -> {
+                sayAndShow("متوجه شدم؛ این کار رو انجام نمی‌دم.")
+                return
+            }
+            PersianCommandGuard.Decision.CONDITIONAL -> {
+                sayAndShow("این فرمان شرطی است. اول مشخص کن چه شرطی باید برقرار بشه و بعد چه کاری انجام بدم.")
+                return
+            }
+            PersianCommandGuard.Decision.AMBIGUOUS -> {
+                sayAndShow("درخواستت دوپهلو یا دارای دستورهای متناقضه. دقیقاً بگو کدوم کار رو انجام بدم.")
+                return
+            }
+            PersianCommandGuard.Decision.ALLOW -> Unit
         }
 
         // Resolve explicit app-opening requests before SMS sending. Mentioning
