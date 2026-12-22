@@ -923,10 +923,10 @@ class MainActivity : ComponentActivity() {
             listOf("آهنگ", "موزیک", "موسیقی", "music").any { value.contains(it) }
         val isPdf = value.contains("pdf") || value.contains("پی دی اف") || value.contains("پی‌دی‌اف")
         val query = if (isMusic) {
-            value.replace(Regex("(آهنگ|موزیک|موسیقی|music|پخش|اجرا|کن|کنه|شود|بشه|بذار|بزار|برام|برای من|لطفا|لطفاً|رو|را|یه|یک)", RegexOption.IGNORE_CASE), " ")
+            value.replace(Regex("(آهنگ|موزیک|موسیقی|music|پخش|اجرا|کن|کنه|شود|بشه|بذار|بزار|برام|برای من|لطفا|لطفاً|رو|را|یه|یک|های|ها)", RegexOption.IGNORE_CASE), " ")
                 .replace(Regex("\\s+"), " ").trim()
         } else {
-            value.replace(Regex("(فایل|پی دی اف|پی‌دی‌اف|pdf|کجاست|کجاس|پیدا کن|پیداش کن|بگرد|مسیر|رو|را|لطفا|لطفاً|برام|برای من)", RegexOption.IGNORE_CASE), " ")
+            value.replace(Regex("(فایل|پی دی اف|پی‌دی‌اف|pdf|کجاست|کجاس|پیدا کن|پیداش کن|بگرد|مسیر|رو|را|لطفا|لطفاً|برام|برای من|در سیستم گوشی من|در سیستم گوشیم|در گوشی من|در گوشیم|توی گوشی|داخل گوشی|گوشی من|گوشیم|گوشی|در)", RegexOption.IGNORE_CASE), " ")
                 .replace(Regex("\\s+"), " ").trim()
         }
         if (query.isBlank()) {
