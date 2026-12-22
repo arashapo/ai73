@@ -645,29 +645,35 @@ class MainActivity : ComponentActivity() {
 
     // ---------- Volume control ----------
     private fun increaseVolume() {
-        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val stream = AudioManager.STREAM_MUSIC
+        val current = audioManager.getStreamVolume(stream)
+        val max = audioManager.getStreamMaxVolume(stream)
         if (current < max) {
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, current + 1, 0)
-            resultLabel.text = "صدا زیاد شد."
+            audioManager.setStreamVolume(stream, current + 1, AudioManager.FLAG_SHOW_UI)
+            sayAndShow("صدای پخش گوشی بیشتر شد.")
         } else {
-            resultLabel.text = "صدا حداکثری است."
+            sayAndShow("صدای پخش گوشی از قبل روی حداکثر است.")
         }
     }
 
     private fun decreaseVolume() {
-        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val stream = AudioManager.STREAM_MUSIC
+        val current = audioManager.getStreamVolume(stream)
         if (current > 0) {
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, current - 1, 0)
-            resultLabel.text = "صدا کاهش یافت."
+            audioManager.setStreamVolume(stream, current - 1, AudioManager.FLAG_SHOW_UI)
+            sayAndShow("صدای پخش گوشی کمتر شد.")
         } else {
-            resultLabel.text = "صدا حداقل است."
+            sayAndShow("صدای پخش گوشی از قبل روی حداقل است.")
         }
     }
 
     private fun muteVolume() {
-        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-        resultLabel.text = "صدا خاموش شد."
+        audioManager.setStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            0,
+            AudioManager.FLAG_SHOW_UI
+        )
+        sayAndShow("صدای پخش گوشی قطع شد.")
     }
 
     private fun handlePersianCommand(text: String) {
