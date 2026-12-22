@@ -56,7 +56,7 @@ internal object PersianIntentRecognizer {
         }
         target = target
             .replace(Regex("^(?:لطفا |لطفاً |خواهشا |میشه |می شه |می تونی |میتونی )"), "")
-            .replace(Regex("\\b(?:رو|را|به|برای من|برام|کن|بکن|الان|همین الان)\\b"), " ")
+            .replace(Regex("\\b(?:رو|را|به|با|برای من|برای|برام|برنامه|اپلیکیشن|اپ|کن|بکن|الان|همین الان)\\b"), " ")
             .replace(Regex("\\s+"), " ")
             .trim(' ', '،', '.', '؟', '?')
         return SemanticFrame(intent, action, target, "ACTION_TO_TARGET", text)
