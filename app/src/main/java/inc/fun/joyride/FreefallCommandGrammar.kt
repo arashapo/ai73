@@ -42,10 +42,10 @@ internal object FreefallCommandGrammar {
         capture("""^(?:روی|رو|دکمه|گزینه)\s+(.+?)\s+(?:کلیک کن|بزن|انتخاب کن)$""")?.let {
             return Command(Operation.CLICK_TEXT, target = it, source = input)
         }
-        Regex("""^(?:توی|داخل|در)\\s*(?:کادر|فیلد|قسمت)?\\s*(.+?)\\s+(?:بنویس|تایپ کن)\\s*[:：]?\\s*(.+)$""").find(text)?.let {
+        Regex("""^(?:توی|داخل|در)\s*(?:کادر|فیلد|قسمت)?\s*(.+?)\s+(?:بنویس|تایپ کن)\s*[:：]?\s*(.+)$""").find(text)?.let {
             return Command(Operation.TYPE_TEXT, target = it.groupValues[1].trim(), payload = it.groupValues[2].trim(), source = input)
         }
-        capture("""^(?:بنویس|تایپ کن)\\s*[:：]?\\s*(.+)$""")?.let {
+        capture("""^(?:بنویس|تایپ کن)\s*[:：]?\s*(.+)$""")?.let {
             return Command(Operation.TYPE_TEXT, payload = it, source = input)
         }
         if (listOf("صفحه رو پایین ببر", "پایین برو", "اسکرول پایین", "برو پایین").any(text::contains))
