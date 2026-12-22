@@ -804,7 +804,7 @@ class MainActivity : ComponentActivity() {
             "تنظیمات", "setting", "settings" -> startActivity(Intent(Settings.ACTION_SETTINGS))
             "وايرلس", "wifi", "واي فاي" -> startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
             "بلوتوت", "bluetooth" -> startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-            "صوت", "volume" -> startActivity(Intent(Settings.ACTION_VOLUME_SETTINGS))
+            "صوت", "volume" -> startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
             else -> {
                 // Fallback to web search.
                 performSearch(name)
