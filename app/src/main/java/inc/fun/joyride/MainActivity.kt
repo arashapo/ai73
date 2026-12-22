@@ -399,14 +399,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        if (intent.getBooleanExtra(SettingsActivity.EXTRA_OPEN_GEMMA_TEST, false)) {
-            mainHandler.post { openGemmaModelPicker() }
-        }
-    }
-
     private fun moveCursor(rawX: Float, rawY: Float) {
         // Convert raw screen coordinates to coordinates inside root.
         val location = IntArray(2)
@@ -690,6 +682,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra(SettingsActivity.EXTRA_OPEN_GEMMA_TEST, false)) {
+            mainHandler.post { openGemmaModelPicker() }
+        }
         intent.getStringExtra(WakeWordService.EXTRA_COMMAND)?.let { command ->
             pauseWakeWordService()
             searchInput.setText(command)
