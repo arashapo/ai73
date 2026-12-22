@@ -906,9 +906,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun findAndCallContact(requestedName: String) {
-        val matches = mutableListOf<Pair<String, String>>()
+        val matchesByContact = linkedMapOf<Long, Pair<String, String>>()
         val wantedKeys = contactSearchKeys(requestedName)
         val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
             ContactsContract.CommonDataKinds.Phone.NUMBER
         )
@@ -919,6 +920,7 @@ class MainActivity : ComponentActivity() {
             null,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE LOCALIZED ASC"
         )?.use { cursor ->
+            val contactIdIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
             val nameIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
             val numberIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
             while (cursor.moveToNext()) {
@@ -931,11 +933,15 @@ class MainActivity : ComponentActivity() {
                         (displayKey.contains(wantedKey) || wantedKey.contains(displayKey)))
                 } }
                 if (matched) {
-                    val entry = displayName to number
-                    if (entry !in matches) matches.add(entry)
+                    val contactId = cursor.getLong(contactIdIndex)
+                    // A contact can have multiple numbers; count the person only once.
+                    if (!matchesByContact.containsKey(contactId)) {
+                        matchesByContact[contactId] = displayName to number
+                    }
                 }
             }
         }
+        val matches = matchesByContact.values.toList()
         if (matches.isEmpty()) {
             sayAndShow("مخاطبی با نام «$requestedName» پیدا نکردم.")
             return
