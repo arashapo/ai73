@@ -795,6 +795,7 @@ class MainActivity : ComponentActivity() {
         }
         if (awaitingContactChoice || pendingSmsRecipient != null) return true
         if (isSmsCommand(candidate) || isCallCommand(candidate)) return true
+        if (isOpenAppCommand(candidate)) return true
         if (isLocalFileCommandCandidate(candidate)) return true
         if (isRecentMusicSelectionCommand(candidate)) return true
         if (isRecentContextQuestion(candidate)) return true
@@ -858,6 +859,9 @@ class MainActivity : ComponentActivity() {
 
         // Local media and document requests run before general question/search routing.
         if (handleLocalFileCommand(normalized)) return
+
+        // App-launch commands are resolved before generic search or messaging actions.
+        if (handleOpenAppCommand(normalized)) return
 
         // Device settings and hardware controls are handled before general question/search routing.
         if (handleSystemControlCommand(normalized)) return;
@@ -1675,6 +1679,56 @@ class MainActivity : ComponentActivity() {
         val hasUp = text.contains("زیاد") || text.contains("بالا")
         val hasDown = text.contains("کم") || text.contains("پایین")
         return hasUp && hasDown
+    }
+
+    private fun isOpenAppCommand(text: String): Boolean {
+        val value = normalizePersian(text)
+        val hasOpenVerb = listOf("باز کن", "بازش کن", "اجرا کن", "راه بنداز", "بیار بالا", "بیار").any { value.contains(it) } ||
+            value.startsWith("برو تو ") || value.startsWith("برو داخل ") || value.startsWith("وارد ")
+        val hasAppTarget = listOf("برنامه", "اپلیکیشن", "اپ ", "اس ام اس", "اس‌ام‌اس", "پیامک", "پیام ها", "پیامها", "پیام").any { value.contains(it) }
+        return hasOpenVerb && hasAppTarget
+    }
+
+    private fun handleOpenAppCommand(text: String): Boolean {
+        if (!isOpenAppCommand(text)) return false
+        val value = normalizePersian(text)
+        val smsTarget = listOf("اس ام اس", "اس‌ام‌اس", "sms", "پیامک", "پیام ها", "پیامها", "برنامه پیام", "پیام").any { value.contains(it) }
+        if (smsTarget) {
+            openMessagingApp()
+            return true
+        }
+        val target = stripOpenKeywords(value)
+            .replace("برنامه", "").replace("اپلیکیشن", "").replace("اپ ", "").trim()
+        if (target.isBlank()) {
+            sayAndShow("اسم برنامه‌ای که می‌خوای باز کنم رو بگو.")
+            return true
+        }
+        openAppOrSettings(target)
+        return true
+    }
+
+    private fun openMessagingApp() {
+        try {
+            val messagingIntent = Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_MESSAGING")
+            messagingIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (messagingIntent.resolveActivity(packageManager) != null) {
+                startActivity(messagingIntent)
+                sayAndShow("برنامه پیامک رو باز کردم.")
+                return
+            }
+            val knownPackages = listOf("com.samsung.android.messaging", "com.google.android.apps.messaging")
+            for (packageName in knownPackages) {
+                val launch = packageManager.getLaunchIntentForPackage(packageName)
+                if (launch != null) {
+                    startActivity(launch)
+                    sayAndShow("برنامه پیامک رو باز کردم.")
+                    return
+                }
+            }
+            sayAndShow("برنامه پیامک پیش‌فرض روی گوشی پیدا نشد.")
+        } catch (_: Exception) {
+            sayAndShow("نتونستم برنامه پیامک رو باز کنم.")
+        }
     }
 
     private fun classifyIntent(text: String): IntentType {
