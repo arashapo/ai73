@@ -42,7 +42,12 @@ class ScreenTextAccessibilityService : AccessibilityService() {
         val query = label.trim()
         if (query.isBlank()) return false
         val root = rootInActiveWindow ?: return false
-        val candidates = root.findAccessibilityNodeInfosByText(query).orEmpty()
+        val candidates = root.findAccessibilityNodeInfosByText(query).orEmpty().filter { node ->
+            node.text?.toString()?.trim()?.equals(query, ignoreCase = true) == true ||
+                node.contentDescription?.toString()?.trim()?.equals(query, ignoreCase = true) == true
+        }
+        // Ambiguous labels are rejected rather than clicking an arbitrary match.
+        if (candidates.size != 1) return false
         for (candidate in candidates) {
             var target: AccessibilityNodeInfo? = candidate
             var depth = 0
@@ -61,7 +66,11 @@ class ScreenTextAccessibilityService : AccessibilityService() {
         val query = label.trim()
         if (query.isBlank() || value.isEmpty()) return false
         val root = rootInActiveWindow ?: return false
-        val candidates = root.findAccessibilityNodeInfosByText(query).orEmpty()
+        val candidates = root.findAccessibilityNodeInfosByText(query).orEmpty().filter { node ->
+            node.text?.toString()?.trim()?.equals(query, ignoreCase = true) == true ||
+                node.contentDescription?.toString()?.trim()?.equals(query, ignoreCase = true) == true
+        }
+        if (candidates.size != 1) return false
         for (candidate in candidates) {
             if (candidate.isEditable && candidate.isEnabled && !candidate.isPassword) {
                 candidate.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
