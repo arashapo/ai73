@@ -1,0 +1,88 @@
+package inc.`fun`.joyride
+
+/**
+ * Stage 1 of the shared Persian language pipeline: intent recognition.
+ *
+ * This is an offline, deterministic recognizer, not an LLM and not a claim of
+ * unrestricted natural-language understanding. It identifies the requested
+ * action from the combination of action verbs and their target nouns. Later
+ * stages can attach entities, negation, conditions and an execution plan.
+ */
+internal object PersianIntentRecognizer {
+    enum class Intent {
+        OPEN_APP, SEND_SMS, READ_SMS, CALL, VOLUME_UP, VOLUME_DOWN, VOLUME_MUTE,
+        SPEAKER_ON, SPEAKER_OFF, BRIGHTNESS_UP, BRIGHTNESS_DOWN, COPY_SCREEN,
+        MUSIC, WEB_SEARCH, MESSENGER, UNKNOWN
+    }
+
+    data class Recognition(
+        val intent: Intent,
+        val confidence: Float,
+        val evidence: List<String>
+    )
+
+    private fun hasAny(text: String, phrases: List<String>) = phrases.any(text::contains)
+
+    fun recognize(input: String): Recognition {
+        val text = PersianCommandEngine.normalize(input)
+        if (text.isBlank()) return Recognition(Intent.UNKNOWN, 0f, emptyList())
+
+        fun result(intent: Intent, confidence: Float, vararg evidence: String) =
+            Recognition(intent, confidence, evidence.toList())
+
+        val openVerb = hasAny(text, listOf(
+            "باز کن", "بازش کن", "اجرا کن", "اجراش کن", "راه بنداز",
+            "بیار بالا", "بیارش بالا", "بیار جلو", "برو تو", "برو توی",
+            "برو داخل", "وارد شو", "فعال کن"
+        ))
+        val sendVerb = hasAny(text, listOf(
+            "پیامک بفرست", "پیامک بده", "اس ام اس بفرست", "اس ام اس بده",
+            "پیام بفرست", "پیام بده", "متن بفرست", "ارسال کن"
+        ))
+        val messageTarget = hasAny(text, listOf("پیامک", "اس ام اس", "sms", "پیام"))
+        val readVerb = hasAny(text, listOf("بخون", "بخوان", "برام بخون", "نشون بده", "نمایش بده"))
+        val callVerb = hasAny(text, listOf(
+            "زنگ بزن", "تماس بگیر", "تماس برقرار کن", "تلفن کن",
+            "شماره گیری کن", "شماره‌گیری کن", "شماره رو بگیر"
+        ))
+        val callTarget = hasAny(text, listOf("تماس", "زنگ", "تلفن", "شماره"))
+
+        // Distinguish opening the messaging application from sending/reading a message.
+        if (openVerb && messageTarget) return result(Intent.OPEN_APP, .99f, "open verb", "messaging app target")
+        if (messageTarget && readVerb) return result(Intent.READ_SMS, .94f, "message target", "read verb")
+        if (messageTarget && sendVerb) return result(Intent.SEND_SMS, .96f, "message target", "send verb")
+        if (callVerb && callTarget) return result(Intent.CALL, .96f, "call verb", "call target")
+        if (openVerb) return result(Intent.OPEN_APP, .90f, "open verb")
+
+        if (hasAny(text, listOf("اسپیکر", "بلندگوی مکالمه", "بلندگو"))) {
+            if (hasAny(text, listOf("روشن", "فعال", "وصل"))) return result(Intent.SPEAKER_ON, .93f, "speaker target", "enable verb")
+            if (hasAny(text, listOf("خاموش", "غیرفعال", "قطع"))) return result(Intent.SPEAKER_OFF, .93f, "speaker target", "disable verb")
+        }
+
+        if (hasAny(text, listOf("نور صفحه", "روشنایی صفحه", "نور نمایشگر", "روشنایی نمایشگر"))) {
+            if (hasAny(text, listOf("زیاد", "بیشتر", "بالا"))) return result(Intent.BRIGHTNESS_UP, .91f, "brightness target", "increase verb")
+            if (hasAny(text, listOf("کم", "پایین", "کمتر"))) return result(Intent.BRIGHTNESS_DOWN, .91f, "brightness target", "decrease verb")
+        }
+
+        if (hasAny(text, listOf("صدای گوشی", "صدای موبایل", "ولوم", "صدا رو", "صدا را"))) {
+            if (hasAny(text, listOf("زیاد", "بیشتر", "بالا", "بلندتر"))) return result(Intent.VOLUME_UP, .90f, "volume target", "increase verb")
+            if (hasAny(text, listOf("کم", "کمتر", "پایین", "آروم"))) return result(Intent.VOLUME_DOWN, .90f, "volume target", "decrease verb")
+            if (hasAny(text, listOf("قطع", "خاموش", "بی صدا", "سایلنت"))) return result(Intent.VOLUME_MUTE, .90f, "volume target", "mute verb")
+        }
+
+        if (hasAny(text, listOf("متن صفحه", "این متن", "متن رو کپی", "متن را کپی"))) {
+            if (hasAny(text, listOf("کپی", "کپی کن", "بردار"))) return result(Intent.COPY_SCREEN, .92f, "screen text target", "copy verb")
+        }
+        if (hasAny(text, listOf("مسنجر")) && hasAny(text, listOf("تایپ", "بنویس", "پیام"))) {
+            return result(Intent.MESSENGER, .88f, "messenger target", "typing/message verb")
+        }
+        if (hasAny(text, listOf("آهنگ", "موزیک", "موسیقی")) &&
+            hasAny(text, listOf("پخش", "اجرا", "بذار", "بزار", "پیدا کن"))) {
+            return result(Intent.MUSIC, .86f, "music target", "play/search verb")
+        }
+        if (hasAny(text, listOf("جستجو", "سرچ", "بگرد", "پیدا کن", "search"))) {
+            return result(Intent.WEB_SEARCH, .82f, "search verb")
+        }
+        return result(Intent.UNKNOWN, 0f)
+    }
+}
