@@ -56,6 +56,35 @@ class ScreenTextAccessibilityService : AccessibilityService() {
         return false
     }
 
+    /** Focus a labelled editable field, then replace its contents with the supplied text. */
+    fun typeIntoNamedField(label: String, value: String): Boolean {
+        val query = label.trim()
+        if (query.isBlank() || value.isEmpty()) return false
+        val root = rootInActiveWindow ?: return false
+        val candidates = root.findAccessibilityNodeInfosByText(query).orEmpty()
+        for (candidate in candidates) {
+            if (candidate.isEditable && candidate.isEnabled) {
+                candidate.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                return setNodeText(candidate, value)
+            }
+            for (index in 0 until candidate.childCount) {
+                val child = candidate.getChild(index) ?: continue
+                if (child.isEditable && child.isEnabled) {
+                    child.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    return setNodeText(child, value)
+                }
+            }
+        }
+        return false
+    }
+
+    private fun setNodeText(node: AccessibilityNodeInfo, value: String): Boolean {
+        val args = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+        }
+        return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
     /** Enter text only into the currently focused editable field. */
     fun typeIntoFocusedField(value: String): Boolean {
         if (value.isEmpty()) return false
@@ -123,6 +152,14 @@ class ScreenTextAccessibilityService : AccessibilityService() {
         @Volatile private var instance: ScreenTextAccessibilityService? = null
 
         fun copyFromActiveScreen(): Boolean = instance?.copyVisibleScreenText() ?: false
+        fun readActiveScreenText(): String? = instance?.readVisibleScreenText()
+        fun clickText(label: String): Boolean = instance?.clickVisibleText(label) ?: false
+        fun typeText(value: String): Boolean = instance?.typeIntoFocusedField(value) ?: false
+        fun typeTextInField(label: String, value: String): Boolean =
+            instance?.typeIntoNamedField(label, value) ?: false
+        fun scroll(down: Boolean): Boolean = instance?.scrollVisibleContent(down) ?: false
+        fun goBack(): Boolean = instance?.goBack() ?: false
+        fun goHome(): Boolean = instance?.goHome() ?: false
         fun isEnabled(): Boolean = instance != null
     }
 }
