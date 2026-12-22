@@ -692,8 +692,8 @@ class MainActivity : ComponentActivity() {
 
     private fun classifyIntent(text: String): IntentType {
         // Calls must be detected before generic search or app-opening commands.
-        if (text.contains("تماس بگیر") || text.contains("زنگ بزن") ||
-            text.contains("شماره گیری کن") || text.contains("شماره‌گیری کن")) {
+        if (text.contains("تماس بگیر") || text.contains("تماس برقرار کن") || text.contains("زنگ بزن") ||
+            text.contains("تلفن کن") || text.contains("شماره گیری کن") || text.contains("شماره‌گیری کن")) {
             return IntentType.CALL_CONTACT
         }
 
@@ -741,6 +741,8 @@ class MainActivity : ComponentActivity() {
     private fun stripCallKeywords(text: String): String {
         return text
             .replace("تماس بگیر", "")
+            .replace("تماس برقرار کن", "")
+            .replace("تلفن کن", "")
             .replace("تماس", "")
             .replace("زنگ بزن", "")
             .replace("شماره گیری کن", "")
