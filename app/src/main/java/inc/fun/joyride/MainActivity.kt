@@ -950,8 +950,8 @@ class MainActivity : ComponentActivity() {
         awaitingContactChoice = true
         voiceFollowUpRetries = 0
         val countText = when (matches.size) { 2 -> "دو تا"; 3 -> "سه تا"; 4 -> "چهار تا"; else -> "${matches.size} تا" }
-        sayAndShow("$countText مخاطب با نام $requestedName پیدا کردم. بگو اولی یا دومی.")
-        mainHandler.postDelayed({ startListening() }, 1000)
+        sayAndShow("من $countText $requestedName پیدا کردم. بگو اولی یا دومی.")
+        mainHandler.postDelayed({ startListening() }, 2300)
     }
 
     private fun contactSearchKeys(value: String): Set<String> {
@@ -985,7 +985,7 @@ class MainActivity : ComponentActivity() {
         if (index !in pendingContactChoices.indices) {
             sayAndShow("متوجه نشدم؛ بگو اولی یا دومی.")
             voiceFollowUpRetries = 0
-            mainHandler.postDelayed({ startListening() }, 850)
+            mainHandler.postDelayed({ startListening() }, 1800)
             return
         }
         val selected = pendingContactChoices[index]
