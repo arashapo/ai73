@@ -305,14 +305,18 @@ class MainActivity : ComponentActivity() {
 
         setContentView(root)
 
-        // Request microphone permission if needed.
+        // Start the offline wake-word foreground service after microphone permission.
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.RECORD_AUDIO),
-                1001
-            )
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
+        } else {
+            startWakeWordService()
+        }
+        intent.getStringExtra(WakeWordService.EXTRA_COMMAND)?.let { command ->
+            mainHandler.post {
+                searchInput.setText(command)
+                handlePersianCommand(command)
+            }
         }
     }
 
@@ -508,6 +512,25 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------- Voice input & Persian command handling ----------
+
+    private fun startWakeWordService() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                ContextCompat.startForegroundService(this, Intent(this, WakeWordService::class.java))
+            } catch (_: Exception) {
+                Toast.makeText(this, "شروع دستیار همیشه‌فعال ممکن نشد.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(WakeWordService.EXTRA_COMMAND)?.let { command ->
+            searchInput.setText(command)
+            handlePersianCommand(command)
+        }
+    }
 
     private fun toggleVoiceInput() {
         if (isListening) {
@@ -1281,7 +1304,7 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 1001 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            startListening()
+            startWakeWordService()
         } else if (requestCode == 1003) {
             val draft = pendingSmsConfirmation
             if (draft != null && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
