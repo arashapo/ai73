@@ -28,6 +28,13 @@ class FreefallCommandGrammarTest {
             FreefallCommandGrammar.safety("اگر اینترنت وصل شد به علی زنگ بزن"))
     }
 
+    @Test fun sensitiveButtonTargetsAreNotAutomaticallyClicked() {
+        val command = FreefallCommandGrammar.parse("روی حذف کلیک کن")
+        assertNotNull(command)
+        assertEquals(FreefallCommandGrammar.Safety.REQUIRE_CONFIRMATION,
+            FreefallCommandGrammar.safety("روی حذف کلیک کن", command))
+    }
+
     @Test fun unsupportedCommandsDoNotBecomeExecutable() {
         assertNull(FreefallCommandGrammar.parse("هر کاری خواستی انجام بده"))
         assertNotNull(FreefallCommandGrammar.parse("برنامه پیامک رو باز کن"))
