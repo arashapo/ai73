@@ -574,7 +574,13 @@ class MainActivity : ComponentActivity() {
             )
             return
         }
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        // Prefer Android's on-device Persian recognizer whenever available.
+        // The fallback still asks the provider to work offline when possible.
+        speechRecognizer = if (SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        } else {
+            SpeechRecognizer.createSpeechRecognizer(this)
+        }
         val listener = object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { isListening = true }
             override fun onBeginningOfSpeech() {
@@ -629,6 +635,9 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_listening))
         }
         speechRecognizer?.startListening(intent)
