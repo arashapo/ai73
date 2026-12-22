@@ -574,12 +574,22 @@ class MainActivity : ComponentActivity() {
             )
             return
         }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            sayAndShow("سرویس تشخیص گفتار در اندروید در دسترس نیست. سرویس گفتار فارسی گوشی را فعال کن.")
+            return
+        }
         // Prefer Android's on-device Persian recognizer whenever available.
         // The fallback still asks the provider to work offline when possible.
-        speechRecognizer = if (SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-        } else {
-            SpeechRecognizer.createSpeechRecognizer(this)
+        speechRecognizer = try {
+            if (SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            } else {
+                SpeechRecognizer.createSpeechRecognizer(this)
+            }
+        } catch (_: Exception) {
+            isListening = false
+            sayAndShow("راه‌اندازی تشخیص گفتار ممکن نشد. تنظیمات سرویس گفتار گوشی را بررسی کن.")
+            return
         }
         val listener = object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { isListening = true }
