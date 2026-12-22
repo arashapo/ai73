@@ -606,7 +606,8 @@ class MainActivity : ComponentActivity() {
                 if (awaitingContactChoice && voiceFollowUpRetries < 3) {
                     voiceFollowUpRetries++
                     mainHandler.postDelayed({ startListening() }, 650)
-                } else if (pendingSmsConfirmation != null && smsConfirmationRetries < 3) {
+                } else if ((pendingSmsConfirmation != null || pendingNumberConfirmation != null) &&
+                    smsConfirmationRetries < 3) {
                     smsConfirmationRetries++
                     mainHandler.postDelayed({ startListening() }, 900)
                 }
@@ -741,6 +742,7 @@ class MainActivity : ComponentActivity() {
         val spokenNumber = extractPhoneNumber(normalized)
         if (spokenNumber != null && isDirectCallPhrase(normalized)) {
             pendingNumberConfirmation = spokenNumber
+            smsConfirmationRetries = 0
             val spokenBack = spokenNumber.toCharArray().joinToString(" ")
             sayAndShow("الان با این شماره تماس می‌گیرم: $spokenBack. تأیید می‌کنی؟ بگو بله یا نه.")
             mainHandler.postDelayed({ startListening() }, 3500)
