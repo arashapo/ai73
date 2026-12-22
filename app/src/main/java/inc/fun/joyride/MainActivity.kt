@@ -928,7 +928,7 @@ class MainActivity : ComponentActivity() {
 
     private fun isRecentContextQuestion(text: String): Boolean {
         val value = normalizePersian(text)
-        return listOf("چند دقیقه پیش چی خواستم", "چی خواسته بودم", "چی گفته بودم",
+        return listOf("چند دقیقه پیش چی خواستم", "چند دقیقه قبل چی خواستم", "قبلش چی گفتم", "چی خواسته بودم", "چی گفته بودم",
             "درخواست قبلیم چی بود", "آخرین چیزی که گفتم", "یادت هست چی گفتم",
             "یادت میاد چی خواستم", "من چی خواستم").any { value.contains(it) }
     }
@@ -1035,7 +1035,7 @@ class MainActivity : ComponentActivity() {
         val isMusic = listOf("آهنگ", "موزیک", "موسیقی", "music").any { value.contains(it) }
         val isPdf = value.contains("pdf") || value.contains("پی دی اف") || value.contains("پی‌دی‌اف")
         val query = if (isMusic) {
-            value.replace(Regex("(آهنگ|موزیک|موسیقی|music|پخش|اجرا|کن|کنه|شود|بشه|بذار|بزار|برام|برای من|لطفا|لطفاً|رو|را|یه|یک|های|ها|چند|تا|تعداد|لیست|پیدا کن|پیداش کن)", RegexOption.IGNORE_CASE), " ")
+            value.replace(Regex("(آهنگ|موزیک|موسیقی|music|پخش|اجرا|کن|کنه|شود|بشه|بذار|بزار|برام|برای من|لطفا|لطفاً|رو|را|یه|یک|های|ها|چند|تا|تعداد|لیست|پیدا کن|پیداش کن|از|دارم|دارن|داره|دارد|وجود|هست|هستن|موجود|توی|تو|گوشیم|گوشی)", RegexOption.IGNORE_CASE), " ")
                 .replace(Regex("\\\\s+"), " ").trim()
         } else {
             value.replace(Regex("(فایل|پی دی اف|پی‌دی‌اف|pdf|کجاست|کجاس|پیدا کن|پیداش کن|بگرد|مسیر|رو|را|لطفا|لطفاً|برام|برای من|در سیستم گوشی من|در سیستم گوشیم|در گوشی من|در گوشیم|توی گوشی|داخل گوشی|گوشی من|گوشیم|گوشی|در)", RegexOption.IGNORE_CASE), " ")
