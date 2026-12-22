@@ -335,6 +335,83 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Answers factual questions from the Persian Wikipedia API when possible,
+     * and always offers a direct Google search for broader/current questions.
+     */
+    private fun performQuestionAnswer(question: String) {
+        val query = question.trim().removeSuffix("؟").removeSuffix("?")
+        if (query.isBlank()) {
+            sayAndShow("سؤالت رو بگو تا دنبالش بگردم.")
+            return
+        }
+        showLoading(true)
+        resultsContainer.removeAllViews()
+        webView.visibility = View.GONE
+        resultsContainer.visibility = View.VISIBLE
+        resultLabel.visibility = View.VISIBLE
+        resultLabel.text = "دارم جواب سؤال رو پیدا می‌کنم…"
+
+        CoroutineScope(Dispatchers.IO + Job()).launch {
+            val answer = try {
+                fetchPersianWikiAnswer(query)
+            } catch (_: Exception) {
+                null
+            }
+            withContext(Dispatchers.Main) {
+                showLoading(false)
+                if (!answer.isNullOrBlank()) {
+                    resultLabel.text = "پاسخ اولیه از ویکی‌پدیای فارسی"
+                    sayAndShow(answer)
+                    resultsContainer.addView(TextView(this@MainActivity).apply {
+                        text = answer
+                        textSize = 16f
+                        setTextColor(android.graphics.Color.WHITE)
+                        setPadding(dp(8), dp(10), dp(8), dp(10))
+                    })
+                } else {
+                    resultLabel.text = "پاسخ مستقیم پیدا نشد؛ نتایج جستجو را بررسی کن."
+                    sayAndShow("برای این سؤال پاسخ مستقیم پیدا نکردم. نتایج گوگل رو باز می‌کنم.")
+                }
+                val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.toString())
+                val googleUrl = "https://www.google.com/search?q=$encoded"
+                resultsContainer.addView(Button(this@MainActivity).apply {
+                    text = "جستجوی همین سؤال در گوگل"
+                    setOnClickListener { openUrl(googleUrl) }
+                })
+                // Keep a conventional result list available as a fallback.
+                if (answer.isNullOrBlank()) performSearch(query)
+            }
+        }
+    }
+
+    private fun fetchPersianWikiAnswer(question: String): String? {
+        val encoded = URLEncoder.encode(question, StandardCharsets.UTF_8.toString())
+        val url = java.net.URL(
+            "https://fa.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&format=json&utf8=1&srlimit=1"
+        )
+        val connection = url.openConnection() as java.net.HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("User-Agent", "JoyrideAI/0.2 (Android Persian assistant)")
+        connection.connectTimeout = 10000
+        connection.readTimeout = 12000
+        return try {
+            val body = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            val items = org.json.JSONObject(body).getJSONObject("query").getJSONArray("search")
+            if (items.length() == 0) return null
+            val snippet = items.getJSONObject(0).optString("snippet")
+                .replace(Regex("<.*?>"), " ")
+                .replace("&quot;", "\"")
+                .replace("&#039;", "'")
+                .replace("&amp;", "&")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            snippet.takeIf { it.length >= 35 }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun performSearch(query: String) {
         if (query.isBlank()) {
             Toast.makeText(this, "لطفاً عبارت جستجو را وارد کنید.", Toast.LENGTH_SHORT).show()
@@ -767,7 +844,7 @@ class MainActivity : ComponentActivity() {
 
         // 1. Route genuine information questions to search, but keep polite device-action requests executable.
         if (PersianUtteranceClassifier.isInformationalQuestion(normalized)) {
-            performSearch(normalized)
+            performQuestionAnswer(normalized)
             return
         }
 
