@@ -26,6 +26,70 @@ class ScreenTextAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /** Read the currently accessible screen without copying it. */
+    fun readVisibleScreenText(): String? {
+        val root = rootInActiveWindow ?: return null
+        val collected = LinkedHashSet<String>()
+        collectText(root, collected)
+        return collected.joinToString("\n").trim().take(MAX_COPY_CHARS).takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Click a visible element by its accessible text or content description.
+     * Only exact/contained visible labels are considered; coordinates are never guessed.
+     */
+    fun clickVisibleText(label: String): Boolean {
+        val query = label.trim()
+        if (query.isBlank()) return false
+        val root = rootInActiveWindow ?: return false
+        val candidates = root.findAccessibilityNodeInfosByText(query).orEmpty()
+        for (candidate in candidates) {
+            var target: AccessibilityNodeInfo? = candidate
+            var depth = 0
+            while (target != null && depth++ < 8) {
+                if (target.isClickable && target.isEnabled) {
+                    if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+                }
+                target = target.parent
+            }
+        }
+        return false
+    }
+
+    /** Enter text only into the currently focused editable field. */
+    fun typeIntoFocusedField(value: String): Boolean {
+        if (value.isEmpty()) return false
+        val root = rootInActiveWindow ?: return false
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        if (!focused.isEditable || !focused.isEnabled) return false
+        val args = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+        }
+        return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    /** Scroll the first visible scrollable container in the requested direction. */
+    fun scrollVisibleContent(down: Boolean): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return scrollFirstScrollable(root, down)
+    }
+
+    private fun scrollFirstScrollable(node: AccessibilityNodeInfo, down: Boolean): Boolean {
+        if (node.isScrollable && node.isEnabled) {
+            val action = if (down) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            if (node.performAction(action)) return true
+        }
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            if (scrollFirstScrollable(child, down)) return true
+        }
+        return false
+    }
+
+    fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+    fun goHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+
     fun copyVisibleScreenText(): Boolean {
         val root = rootInActiveWindow ?: return false
         val collected = LinkedHashSet<String>()
