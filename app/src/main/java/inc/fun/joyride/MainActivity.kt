@@ -1275,27 +1275,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stripMusicKeywords(text: String): String {
-        return text
-            .replace("آهنگ", "")
-            .replace("موزیک", "")
-            .replace("موسیقی", "")
-            .replace("جستجو", "")
-            .replace("پیدا کن", "")
-            .replace("برو", "")
-            .replace("serach", "")
-            .replace("search", "")
-            .trim()
+        return removeWholePhrases(text, listOf(
+            "آهنگ", "موزیک", "موسیقی", "پخش کن", "بذار", "بگذار",
+            "برام", "برای من", "لطفا", "لطفاً", "یه", "یک"
+        )).trim()
     }
 
     private fun stripSearchKeywords(text: String): String {
-        return text
-            .replace("جستجو", "")
-            .replace("serach", "")
-            .replace("search", "")
-            .replace("پیدا کن", "")
-            .replace("پیدا کردن", "")
-            .replace("برو", "")
-            .trim()
+        return removeWholePhrases(text, listOf(
+            "جستجو کن", "جستجو", "سرچ کن", "سرچ", "search", "serach",
+            "پیدا کن", "پیدا کردن", "پیداش کن", "بگرد", "تو اینترنت",
+            "توی اینترنت", "توی گوگل", "تو گوگل", "در گوگل",
+            "برام", "برای من", "لطفا", "لطفاً"
+        )).trim()
     }
 
     private fun stripOpenKeywords(text: String): String {
