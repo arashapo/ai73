@@ -765,7 +765,13 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        // 1. Check for ambiguous / question-like input first.
+        // 1. Route genuine information questions to search, but keep polite device-action requests executable.
+        if (PersianUtteranceClassifier.isInformationalQuestion(normalized)) {
+            performSearch(normalized)
+            return
+        }
+
+        // 2. Check for ambiguous input before executing anything.
         if (isQuestionOrAmbiguous(normalized)) {
             resultLabel.text = "متوجه نشدم دقیقاً چه کار می‌خواهید انجام دهید. لطفاً بگویید:\n«صدا را زیاد کن»، «صدا را خاموش کن»، «تایپ در مسنجر»، یا «تنظیمات را باز کن»."
             return
