@@ -86,6 +86,9 @@ internal object PersianCommandEngine {
         "صدای گوشیمو ببر بالا" to "صدا را زیاد کن",
         "صدای موبایلمو زیاد کن" to "صدا را زیاد کن",
         "صدای گوشی رو بلندتر کن" to "صدا را زیاد کن",
+        "صدا رو زیادتر کن" to "صدا را زیاد کن",
+        "صدا رو بلند کن" to "صدا را زیاد کن",
+        "ولوم رو بکش بالا" to "صدا را زیاد کن",
         "صدای گوشی رو بیشتر کن" to "صدا را زیاد کن",
         "صداشو زیاد کن" to "صدا را زیاد کن",
         "صداشو ببر بالا" to "صدا را زیاد کن",
@@ -101,6 +104,9 @@ internal object PersianCommandEngine {
         "صدای گوشی رو کم کن" to "صدا را کم کن",
         "صدای گوشیمو کم کن" to "صدا را کم کن",
         "صدای گوشی رو آروم کن" to "صدا را کم کن",
+        "صدا رو کمترش کن" to "صدا را کم کن",
+        "صدا رو آروم تر کن" to "صدا را کم کن",
+        "ولوم رو بیار پایین" to "صدا را کم کن",
         "صداشو کم کن" to "صدا را کم کن",
         "یه کم صدا رو کم کن" to "صدا را کم کن",
         "صدا رو قطع کن" to "صدا را خاموش کن",
@@ -133,6 +139,11 @@ internal object PersianCommandEngine {
 
         // Search and music.
         "یه سرچ بزن" to "جستجو کن",
+        "یه چیزی سرچ کن" to "جستجو کن",
+        "درباره اش سرچ کن" to "جستجو کن",
+        "در موردش بگرد" to "جستجو کن",
+        "تو گوگل دنبالش بگرد" to "جستجو کن",
+        "توی گوگل پیداش کن" to "جستجو کن",
         "برام سرچ کن" to "جستجو کن",
         "تو اینترنت بگرد" to "جستجو کن",
         "توی اینترنت بگرد" to "جستجو کن",
@@ -186,6 +197,27 @@ internal object PersianCommandEngine {
             )
             value = pattern.replace(value, canonical)
         }
+
+        // Productive colloquial patterns cover arbitrary app names, not only
+        // a hard-coded list of popular applications.
+        val goInside = Regex("^برو\\s+(?:توی|تو|داخل)\\s+(.+)$")
+        goInside.matchEntire(value)?.let { match ->
+            val target = match.groupValues[1].trim()
+            if (target.isNotBlank()) value = "$target را باز کن"
+        }
+        val openIt = Regex("^(.+?)\\s+(?:رو|را)\\s+(?:بازش کن|باز کن)$")
+        openIt.matchEntire(value)?.let { match ->
+            val target = match.groupValues[1].trim()
+            if (target.isNotBlank()) value = "$target را باز کن"
+        }
+        val bringApp = Regex("^(.+?)\\s+رو\\s+بیار$")
+        bringApp.matchEntire(value)?.let { match ->
+            val target = match.groupValues[1].trim()
+            if (target.isNotBlank() && target !in setOf("صدا", "ولوم", "صوت")) {
+                value = "$target را باز کن"
+            }
+        }
+
         return value.replace(Regex("\\s+"), " ").trim()
     }
 }
