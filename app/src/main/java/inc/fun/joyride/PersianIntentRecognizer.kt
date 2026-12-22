@@ -219,3 +219,32 @@ internal object PersianCommandGuard {
         return Decision.ALLOW
     }
 }
+
+
+/** Stage 5: builds an ordered plan for independent, locally verifiable settings actions. */
+internal object PersianCommandPlanner {
+    data class Step(val index: Int, val text: String, val intent: PersianIntentRecognizer.Intent)
+    data class Plan(val steps: List<Step>)
+
+    private val safeAtomicIntents = setOf(
+        PersianIntentRecognizer.Intent.VOLUME_UP,
+        PersianIntentRecognizer.Intent.VOLUME_DOWN,
+        PersianIntentRecognizer.Intent.VOLUME_MUTE,
+        PersianIntentRecognizer.Intent.BRIGHTNESS_UP,
+        PersianIntentRecognizer.Intent.BRIGHTNESS_DOWN
+    )
+
+    fun create(input: String): Plan? {
+        val separators = Regex("""\s*(?:و سپس|و بعدش|و بعد|بعدش|سپس|بعد از اون|بعد از آن)\s*""")
+        val parts = separators.split(input.trim()).map { it.trim().trim(',', '،', '.', '؛') }
+        if (parts.size < 2 || parts.size > 20 || parts.any { it.isBlank() }) return null
+
+        val steps = parts.mapIndexed { index, part ->
+            if (PersianCommandGuard.evaluate(part) != PersianCommandGuard.Decision.ALLOW) return null
+            val intent = PersianIntentRecognizer.recognize(part).intent
+            if (intent !in safeAtomicIntents) return null
+            Step(index + 1, part, intent)
+        }
+        return Plan(steps)
+    }
+}
