@@ -20,8 +20,9 @@ internal object PersianUtteranceClassifier {
     fun isInformationalQuestion(input: String): Boolean {
         val text = input.trim().trimEnd('؟', '?', '.', '!', ' ')
         if (text.isBlank()) return false
-        val politeRequest = politePrefixes.any { text.startsWith(it) } &&
-            actionSignals.any { text.contains(it) || text.contains(it.removeSuffix("کن") + "کنی") }
+        val politeRequest = (politePrefixes.any { text.startsWith(it) } || text.startsWith("آیا ")) &&
+            (actionSignals.any { text.contains(it) } ||
+             Regex("(?:رو|را)\\s+.{1,24}\\s+(?:کنی|بکنی|بزنی|بگیری|بدی|بفرستی)").containsMatchIn(text))
         if (politeRequest) return false
         if (questionStarts.any { text.startsWith(it) }) return true
         val hasQuestionMark = input.trimEnd().endsWith("؟") || input.trimEnd().endsWith("?")
