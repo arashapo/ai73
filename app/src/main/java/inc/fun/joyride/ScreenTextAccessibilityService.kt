@@ -63,13 +63,13 @@ class ScreenTextAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return false
         val candidates = root.findAccessibilityNodeInfosByText(query).orEmpty()
         for (candidate in candidates) {
-            if (candidate.isEditable && candidate.isEnabled) {
+            if (candidate.isEditable && candidate.isEnabled && !candidate.isPassword) {
                 candidate.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                 return setNodeText(candidate, value)
             }
             for (index in 0 until candidate.childCount) {
                 val child = candidate.getChild(index) ?: continue
-                if (child.isEditable && child.isEnabled) {
+                if (child.isEditable && child.isEnabled && !child.isPassword) {
                     child.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                     return setNodeText(child, value)
                 }
@@ -90,7 +90,7 @@ class ScreenTextAccessibilityService : AccessibilityService() {
         if (value.isEmpty()) return false
         val root = rootInActiveWindow ?: return false
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        if (!focused.isEditable || !focused.isEnabled) return false
+        if (!focused.isEditable || !focused.isEnabled || focused.isPassword) return false
         val args = android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
         }
@@ -133,6 +133,7 @@ class ScreenTextAccessibilityService : AccessibilityService() {
     }
 
     private fun collectText(node: AccessibilityNodeInfo, output: MutableSet<String>) {
+        if (node.isPassword) return
         val value = node.text?.toString()?.trim().orEmpty()
         if (value.isNotBlank() && value.length <= 4000) output.add(value)
         val description = node.contentDescription?.toString()?.trim().orEmpty()
