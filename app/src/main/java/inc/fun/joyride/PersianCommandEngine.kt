@@ -173,6 +173,14 @@ internal object PersianCommandEngine {
         "نمیشه" to "نمی شود",
     ).sortedByDescending { it.first.length }
 
+    // Compile aliases once; speech recognition may evaluate several hypotheses
+    // for every utterance, so regex construction must not happen per command.
+    private val compiledPhraseAliases = phraseAliases.map { (spoken, canonical) ->
+        Regex(
+            "(?<![\\p{L}\\p{N}])" + Regex.escape(spoken) + "(?![\\p{L}\\p{N}])"
+        ) to canonical
+    }
+
     fun normalize(input: String): String {
         var value = buildString(input.length) {
             input.trim().lowercase().forEach { ch ->
@@ -192,10 +200,7 @@ internal object PersianCommandEngine {
             .replace(Regex("\\s+"), " ")
             .trim()
 
-        for ((spoken, canonical) in phraseAliases) {
-            val pattern = Regex(
-                "(?<![\\p{L}\\p{N}])" + Regex.escape(spoken) + "(?![\\p{L}\\p{N}])"
-            )
+        for ((pattern, canonical) in compiledPhraseAliases) {
             value = pattern.replace(value, canonical)
         }
 
