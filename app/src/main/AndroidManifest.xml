@@ -15,6 +15,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ChatUI">
         <service
+            android:name=".ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+        <service
             android:name=".TermuxResultService"
             android:exported="false" />
         <activity
