@@ -1,0 +1,51 @@
+name: Import Mika into V1
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/import-mika.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout ai73
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Clone Mika source
+        run: |
+          git clone --depth 1 https://github.com/wangzan101/Mika.git "$RUNNER_TEMP/Mika"
+          if [ -f "$RUNNER_TEMP/Mika/.gitmodules" ]; then
+            git -C "$RUNNER_TEMP/Mika" submodule update --init --recursive
+          fi
+
+      - name: Copy all project files into V1
+        run: |
+          mkdir -p V1
+          rsync -a --delete --exclude='.git' "$RUNNER_TEMP/Mika/" V1/
+          find V1 -type f -size +99M -print > "$RUNNER_TEMP/oversized-files.txt"
+          if [ -s "$RUNNER_TEMP/oversized-files.txt" ]; then
+            echo "Files exceed GitHub's 100 MB regular-file limit:"
+            cat "$RUNNER_TEMP/oversized-files.txt"
+            exit 1
+          fi
+
+      - name: Commit imported project
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A V1
+          if git diff --cached --quiet; then
+            echo "No changes to import."
+            exit 0
+          fi
+          git commit -m "Import Mika project into V1"
+          git push origin HEAD:main
