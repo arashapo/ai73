@@ -21,7 +21,6 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
-import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -52,6 +51,8 @@ class ChatGPTPlanClient(
     private val executor = Executors.newSingleThreadExecutor()
     private val store = SecureCredentialStore(appContext)
     private val lock = Any()
+    private val historyLock = Any()
+    private val conversationHistory = mutableListOf<JSONObject>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun emitStatus(value: String) { mainHandler.post { onStatus(value) } }
@@ -165,7 +166,16 @@ class ChatGPTPlanClient(
             try {
                 val accessToken = getValidAccessToken()
                 val model = chooseModel(accessToken)
-                val answer = requestResponse(accessToken, model, clean)
+                val requestHistory = synchronized(historyLock) {
+                    conversationHistory.add(JSONObject().put("role", "user").put("content", clean))
+                    while (conversationHistory.size > 40) conversationHistory.removeAt(0)
+                    JSONArray(conversationHistory.map { JSONObject(it.toString()) })
+                }
+                val answer = requestResponse(accessToken, model, requestHistory)
+                synchronized(historyLock) {
+                    conversationHistory.add(JSONObject().put("role", "assistant").put("content", answer))
+                    while (conversationHistory.size > 40) conversationHistory.removeAt(0)
+                }
                 emitReply(answer)
                 emitStatus("ChatGPT آماده است · $model")
             } catch (e: Exception) {
@@ -197,6 +207,7 @@ class ChatGPTPlanClient(
                 // Local sign-out still proceeds; the user can revoke the app in ChatGPT settings.
             } finally {
                 store.clear()
+                synchronized(historyLock) { conversationHistory.clear() }
                 emitConnected(false)
                 emitStatus("از حساب ChatGPT خارج شدید.")
             }
@@ -242,14 +253,11 @@ class ChatGPTPlanClient(
         throw IllegalStateException("مدل قابل استفاده‌ای برای این حساب در فهرست OpenAI پیدا نشد.")
     }
 
-    private fun requestResponse(accessToken: String, model: String, prompt: String): String {
+    private fun requestResponse(accessToken: String, model: String, input: JSONArray): String {
         val payload = JSONObject().apply {
             put("model", model)
             put("instructions", "You are the assistant inside ChatUI-A73. Reply in the user's language. Do not claim to control the device unless a connected device tool actually performs the action.")
-            put("input", JSONArray().put(JSONObject().apply {
-                put("role", "user")
-                put("content", prompt)
-            }))
+            put("input", input)
             put("store", false)
             put("stream", true)
         }
