@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -50,17 +52,23 @@ class ChatGPTPlanClient(
     private val executor = Executors.newSingleThreadExecutor()
     private val store = SecureCredentialStore(appContext)
     private val lock = Any()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun emitStatus(value: String) { mainHandler.post { onStatus(value) } }
+    private fun emitReply(value: String) { mainHandler.post { onReply(value) } }
+    private fun emitBusy(value: Boolean) { mainHandler.post { onBusy(value) } }
+    private fun emitConnected(value: Boolean) { mainHandler.post { onConnected(value) } }
 
     fun isConnected(): Boolean = store.load() != null
 
     fun signIn(activity: Activity) {
         if (store.load() != null) {
-            onStatus("حساب ChatGPT متصل است.")
-            onConnected(true)
+            emitStatus("حساب ChatGPT متصل است.")
+            emitConnected(true)
             return
         }
-        onBusy(true)
-        onStatus("در حال آماده‌سازی ورود امن ChatGPT…")
+        emitBusy(true)
+        emitStatus("در حال آماده‌سازی ورود امن ChatGPT…")
         executor.execute {
             try {
                 val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
@@ -92,8 +100,8 @@ class ChatGPTPlanClient(
                     try {
                         activity.startActivity(Intent(Intent.ACTION_VIEW, authorize))
                     } catch (e: Exception) {
-                        onBusy(false)
-                        onStatus("مرورگر برای ورود ChatGPT باز نشد: ${e.message.orEmpty()}")
+                        emitBusy(false)
+                        emitStatus("مرورگر برای ورود ChatGPT باز نشد: ${e.message.orEmpty()}")
                     }
                 }
 
@@ -130,14 +138,14 @@ class ChatGPTPlanClient(
                     put("expires_at", System.currentTimeMillis() + tokenJson.optLong("expires_in", 3600L) * 1000L)
                 }
                 store.save(record)
-                onConnected(true)
-                onStatus("حساب ChatGPT متصل شد: ${identity.optString("email", "حساب تأییدشده")}")
-                onReply("اتصال رسمی ChatGPT برقرار شد. اکنون می‌توانید پیام ارسال کنید.")
+                emitConnected(true)
+                emitStatus("حساب ChatGPT متصل شد: ${identity.optString("email", "حساب تأییدشده")}")
+                emitReply("اتصال رسمی ChatGPT برقرار شد. اکنون می‌توانید پیام ارسال کنید.")
             } catch (e: Exception) {
-                onStatus("اتصال ChatGPT ناموفق بود.")
-                onReply(e.message ?: "خطای ناشناخته در ورود ChatGPT.")
+                emitStatus("اتصال ChatGPT ناموفق بود.")
+                emitReply(e.message ?: "خطای ناشناخته در ورود ChatGPT.")
             } finally {
-                onBusy(false)
+                emitBusy(false)
             }
         }
     }
@@ -147,24 +155,24 @@ class ChatGPTPlanClient(
         if (clean.isEmpty()) return
         val saved = store.load()
         if (saved == null) {
-            onStatus("ابتدا از گزینه ChatGPT وارد حساب خود شوید.")
-            onReply("برای اتصال، روی عنوان ChatGPT بالای صفحه بزنید و ورود را کامل کنید.")
+            emitStatus("ابتدا از گزینه ChatGPT وارد حساب خود شوید.")
+            emitReply("برای اتصال، روی عنوان ChatGPT بالای صفحه بزنید و ورود را کامل کنید.")
             return
         }
-        onBusy(true)
-        onStatus("در حال ارسال درخواست به ChatGPT…")
+        emitBusy(true)
+        emitStatus("در حال ارسال درخواست به ChatGPT…")
         executor.execute {
             try {
                 val accessToken = getValidAccessToken()
                 val model = chooseModel(accessToken)
                 val answer = requestResponse(accessToken, model, clean)
-                onReply(answer)
-                onStatus("ChatGPT آماده است · $model")
+                emitReply(answer)
+                emitStatus("ChatGPT آماده است · $model")
             } catch (e: Exception) {
-                onStatus("درخواست ChatGPT ناموفق بود.")
-                onReply(e.message ?: "ارتباط با ChatGPT برقرار نشد.")
+                emitStatus("درخواست ChatGPT ناموفق بود.")
+                emitReply(e.message ?: "ارتباط با ChatGPT برقرار نشد.")
             } finally {
-                onBusy(false)
+                emitBusy(false)
             }
         }
     }
@@ -189,8 +197,8 @@ class ChatGPTPlanClient(
                 // Local sign-out still proceeds; the user can revoke the app in ChatGPT settings.
             } finally {
                 store.clear()
-                onConnected(false)
-                onStatus("از حساب ChatGPT خارج شدید.")
+                emitConnected(false)
+                emitStatus("از حساب ChatGPT خارج شدید.")
             }
         }
     }
