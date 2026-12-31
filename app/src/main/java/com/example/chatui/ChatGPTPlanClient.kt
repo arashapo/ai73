@@ -53,6 +53,7 @@ class ChatGPTPlanClient(
     private val lock = Any()
     private val historyLock = Any()
     private val conversationHistory = mutableListOf<JSONObject>()
+    @Volatile private var activeConnection: HttpURLConnection? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun emitStatus(value: String) { mainHandler.post { onStatus(value) } }
@@ -187,6 +188,12 @@ class ChatGPTPlanClient(
         }
     }
 
+    fun cancel() {
+        activeConnection?.disconnect()
+        emitBusy(false)
+        emitStatus("درخواست ChatGPT متوقف شد.")
+    }
+
     fun disconnect() {
         executor.execute {
             try {
@@ -262,6 +269,7 @@ class ChatGPTPlanClient(
             put("stream", true)
         }
         val connection = URL(RESPONSES_URL).openConnection() as HttpURLConnection
+        activeConnection = connection
         connection.requestMethod = "POST"
         connection.connectTimeout = 20_000
         connection.readTimeout = 120_000
@@ -294,6 +302,7 @@ class ChatGPTPlanClient(
                 }
             }
         }
+        activeConnection = null
         connection.disconnect()
         if (status !in 200..299) throw IllegalStateException("خطای API ($status): ${failure ?: "درخواست رد شد"}")
         if (failure != null) throw IllegalStateException(failure!!)
@@ -415,7 +424,7 @@ class ChatGPTPlanClient(
             val message = try { JSONObject(text).optJSONObject("error")?.optString("message") } catch (_: Exception) { null }
             throw IllegalStateException(message?.takeIf { it.isNotBlank() } ?: "درخواست OpenAI با کد $status ناموفق بود.")
         }
-        return JSONObject(text)
+        return if (text.isBlank()) JSONObject() else JSONObject(text)
     }
 
     private fun getOrCreateHostId(): String {
