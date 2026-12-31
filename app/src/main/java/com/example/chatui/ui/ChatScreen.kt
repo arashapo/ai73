@@ -1,5 +1,9 @@
 package com.example.chatui.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,17 +21,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.example.chatui.AlphaCodeBridge
+import com.example.chatui.ScreenCaptureService
 
 private data class ChatMessage(val user: Boolean, val text: String)
 
 @Composable
-fun AppRoot(dark: Boolean = true) {
-    ChatUITheme(dark) { ChatScreen() }
+fun AppRoot(dark: Boolean = true, onScreenCaptureRequested: () -> Unit = {}) {
+    ChatUITheme(dark) { ChatScreen(onScreenCaptureRequested) }
 }
 
 @Composable
-fun ChatScreen() {
+fun ChatScreen(onScreenCaptureRequested: () -> Unit = {}) {
     val context = LocalContext.current
     var input by remember { mutableStateOf("") }
     var isBusy by remember { mutableStateOf(false) }
@@ -44,6 +50,31 @@ fun ChatScreen() {
     }
 
     DisposableEffect(bridge) { onDispose { bridge.close() } }
+
+    DisposableEffect(context, bridge) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                val error = intent?.getStringExtra(ScreenCaptureService.EXTRA_ERROR)
+                val text = intent?.getStringExtra(ScreenCaptureService.EXTRA_OCR_TEXT)
+                if (!error.isNullOrBlank()) {
+                    messages.add(ChatMessage(false, error))
+                    status = "مشاهده صفحه ناموفق بود."
+                } else if (!text.isNullOrBlank()) {
+                    status = "متن صفحه استخراج شد؛ در حال تحلیل با AlphaCode…"
+                    bridge.sendPrompt(
+                        "متن استخراج‌شده از صفحه فعلی گوشی با OCR (ممکن است خطا داشته باشد):\n\n" +
+                            text + "\n\nصفحه را بر اساس این متن توصیف و تحلیل کن. اگر متن برای نتیجه‌گیری کافی نیست، حدس نزن."
+                    )
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context, receiver,
+            IntentFilter(ScreenCaptureService.ACTION_CAPTURE_RESULT),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { try { context.unregisterReceiver(receiver) } catch (_: Exception) {} }
+    }
 
     LaunchedEffect(Unit) { bridge.connect() }
 
@@ -105,7 +136,19 @@ fun ChatScreen() {
                         val text = input.trim()
                         if (text.isNotEmpty()) {
                             messages.add(ChatMessage(true, text))
-                            bridge.sendPrompt(text)
+                            val normalized = text.lowercase()
+                                .replace('ي', 'ی').replace('ك', 'ک')
+                                .replace('‌', ' ').replace(Regex("\\s+"), " ")
+                            if (normalized in setOf(
+                                    "صفحه را ببین", "صفحه رو ببین", "صفحه گوشی را ببین",
+                                    "صفحه گوشیم رو ببین", "صفحه فعلی را ببین", "صفحه فعلی رو ببین"
+                                )
+                            ) {
+                                status = "در انتظار اجازه اندروید برای مشاهده صفحه…"
+                                onScreenCaptureRequested()
+                            } else {
+                                bridge.sendPrompt(text)
+                            }
                             input = ""
                         }
                     }
