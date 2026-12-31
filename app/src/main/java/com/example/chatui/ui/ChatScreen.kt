@@ -1,6 +1,8 @@
 package com.example.chatui.ui
 
+import android.app.Activity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chatui.AlphaCodeBridge
+import com.example.chatui.ChatGPTPlanClient
 
 private data class ChatMessage(val user: Boolean, val text: String)
 
@@ -31,7 +34,8 @@ fun ChatScreen() {
     val context = LocalContext.current
     var input by remember { mutableStateOf("") }
     var isBusy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("در حال بررسی اتصال…") }\n    var isChatGptConnected by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("در حال بررسی اتصال…") }
+    var isChatGptConnected by remember { mutableStateOf(false) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val chatListState = rememberLazyListState()
     val bridge = remember {
@@ -42,10 +46,28 @@ fun ChatScreen() {
             onReply = { text, _ -> messages.add(ChatMessage(false, text)) }
         )
     }
+    val chatGpt = remember {
+        ChatGPTPlanClient(
+            context = context,
+            onStatus = { status = it },
+            onReply = { text -> messages.add(ChatMessage(false, text)) },
+            onBusy = { isBusy = it },
+            onConnected = { isChatGptConnected = it }
+        )
+    }
 
-    DisposableEffect(bridge) { onDispose { bridge.close() } }
+    DisposableEffect(bridge, chatGpt) {
+        onDispose {
+            bridge.close()
+            chatGpt.close()
+        }
+    }
 
-    LaunchedEffect(Unit) { bridge.connect() }
+    LaunchedEffect(Unit) {
+        isChatGptConnected = chatGpt.isConnected()
+        if (isChatGptConnected) status = "حساب ChatGPT متصل است."
+        else bridge.connect()
+    }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) chatListState.animateScrollToItem(messages.lastIndex)
@@ -61,7 +83,13 @@ fun ChatScreen() {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("ChatUI-A73", color = Color.White, fontSize = 21.sp, modifier = Modifier.weight(1f))
-            Text(\n                "ChatGPT", color = accent, fontSize = 14.sp,\n                modifier = Modifier.clickable {\n                    if (isChatGptConnected) chatGpt.disconnect()\n                    else (context as? Activity)?.let { chatGpt.signIn(it) }\n                }\n            )
+            Text(
+                "ChatGPT", color = accent, fontSize = 14.sp,
+                modifier = Modifier.clickable {
+                    if (isChatGptConnected) chatGpt.disconnect()
+                    else (context as? Activity)?.let { chatGpt.signIn(it) }
+                }
+            )
         }
         Text(status, color = accent, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
         HorizontalDivider(Modifier.padding(bottom = 10.dp), color = Color(0xFF343744))
@@ -105,7 +133,8 @@ fun ChatScreen() {
                         val text = input.trim()
                         if (text.isNotEmpty()) {
                             messages.add(ChatMessage(true, text))
-                            bridge.sendPrompt(text)
+                            if (isChatGptConnected) chatGpt.sendPrompt(text)
+                            else bridge.sendPrompt(text)
                             input = ""
                         }
                     }
