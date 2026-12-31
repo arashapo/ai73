@@ -128,8 +128,9 @@ fun ChatScreen() {
             )
             IconButton(
                 onClick = {
-                    if (isBusy) bridge.cancel()
-                    else {
+                    if (isBusy) {
+                        if (isChatGptConnected) chatGpt.cancel() else bridge.cancel()
+                    } else {
                         val text = input.trim()
                         if (text.isNotEmpty()) {
                             messages.add(ChatMessage(true, text))
