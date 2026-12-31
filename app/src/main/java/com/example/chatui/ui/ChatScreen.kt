@@ -31,7 +31,7 @@ fun ChatScreen() {
     val context = LocalContext.current
     var input by remember { mutableStateOf("") }
     var isBusy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("در حال بررسی Termux…") }
+    var status by remember { mutableStateOf("در حال بررسی اتصال…") }\n    var isChatGptConnected by remember { mutableStateOf(false) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val chatListState = rememberLazyListState()
     val bridge = remember {
@@ -61,7 +61,7 @@ fun ChatScreen() {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("ChatUI-A73", color = Color.White, fontSize = 21.sp, modifier = Modifier.weight(1f))
-            Text("AlphaCode", color = accent, fontSize = 14.sp)
+            Text(\n                "ChatGPT", color = accent, fontSize = 14.sp,\n                modifier = Modifier.clickable {\n                    if (isChatGptConnected) chatGpt.disconnect()\n                    else (context as? Activity)?.let { chatGpt.signIn(it) }\n                }\n            )
         }
         Text(status, color = accent, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
         HorizontalDivider(Modifier.padding(bottom = 10.dp), color = Color(0xFF343744))
